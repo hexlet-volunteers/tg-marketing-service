@@ -142,3 +142,51 @@ def test_delete_channel_cascades_entries(owner, channel):
 
     assert not CompetitorEntry.objects.filter(pk=entry_pk).exists()
     assert CompetitorSet.objects.filter(pk=competitor_set.pk).exists()
+
+
+def test_is_primary_defaults_to_false(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    entry = CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=channel,
+    )
+
+    entry.refresh_from_db()
+
+    assert entry.is_primary is False
+
+
+def test_create_primary_entry(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    entry = CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=channel,
+        is_primary=True,
+    )
+
+    entry.refresh_from_db()
+
+    assert entry.is_primary is True
+
+
+def test_update_is_primary(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    entry = CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=channel,
+    )
+
+    entry.is_primary = True
+    entry.save(update_fields=["is_primary"])
+    entry.refresh_from_db()
+
+    assert entry.is_primary is True
