@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 import pytest
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from apps.parser.models import (
     ChannelStats,
@@ -7,6 +10,7 @@ from apps.parser.models import (
     CompetitorSet,
     TelegramChannel,
 )
+from apps.parser.services.competitors import get_competitor_channels
 from apps.users.models import User
 
 pytestmark = pytest.mark.django_db
@@ -249,3 +253,182 @@ def test_delete_owner_cascades_competitor_sets(owner, channel):
     assert not CompetitorSet.objects.filter(pk=set_pk).exists()
     assert not CompetitorEntry.objects.filter(pk=entry_pk).exists()
     assert TelegramChannel.objects.filter(pk=channel.pk).exists()
+
+
+def test_get_competitor_channels(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    other_channel = TelegramChannel.objects.create(
+        channel_id=1002,
+        title="Другой канал",
+    )
+    CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=channel,
+        is_primary=True,
+    )
+    CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=other_channel,
+    )
+
+    result = get_competitor_channels(competitor_set)
+
+    assert len(result) == 2
+    assert {item.channel: item.is_primary for item in result} == {
+        channel: True,
+        other_channel: False,
+    }
+
+
+def test_get_latest_channel_stats(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    other_channel = TelegramChannel.objects.create(
+        channel_id=1002,
+        title="Другой канал",
+    )
+    for item in (channel, other_channel):
+        CompetitorEntry.objects.create(set=competitor_set, channel=item)
+
+    now = timezone.now()
+    expected = {}
+    for item in (channel, other_channel):
+        first = ChannelStats.objects.create(
+            channel=item,
+            participants_count=100,
+        )
+        latest = ChannelStats.objects.create(
+            channel=item,
+            participants_count=200,
+            daily_growth=10,
+        )
+        older = ChannelStats.objects.create(
+            channel=item,
+            participants_count=50,
+        )
+        ChannelStats.objects.filter(pk__in=[first.pk, latest.pk]).update(
+            parsed_at=now,
+        )
+        ChannelStats.objects.filter(pk=older.pk).update(
+            parsed_at=now - timedelta(days=1),
+        )
+        latest.refresh_from_db()
+        expected[item] = latest
+
+    result = get_competitor_channels(competitor_set)
+
+    assert {item.channel: item.latest_stats for item in result} == expected
+    for item in result:
+        assert item.latest_stats.participants_count == 200
+        assert item.latest_stats.daily_growth == 10
+        assert item.latest_stats.parsed_at == now
+
+
+def test_channel_without_stats(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    CompetitorEntry.objects.create(set=competitor_set, channel=channel)
+
+    result = get_competitor_channels(competitor_set)
+
+    assert len(result) == 1
+    assert result[0].channel == channel
+    assert result[0].latest_stats is None
+
+
+def test_empty_competitor_set(owner):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Пустой набор",
+    )
+
+    assert get_competitor_channels(competitor_set) == []
+
+
+def test_helper_set_isolation(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Мой набор",
+    )
+    other_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Другой набор",
+    )
+    other_channel = TelegramChannel.objects.create(
+        channel_id=1002,
+        title="Другой канал",
+    )
+    CompetitorEntry.objects.create(set=competitor_set, channel=channel)
+    CompetitorEntry.objects.create(set=other_set, channel=other_channel)
+    ChannelStats.objects.create(channel=other_channel, participants_count=300)
+
+    result = get_competitor_channels(competitor_set)
+
+    assert len(result) == 1
+    assert result[0].channel == channel
+    assert result[0].latest_stats is None
+
+
+def test_primary_channel_first(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    primary_channel = TelegramChannel.objects.create(
+        channel_id=1002,
+        title="Основной канал",
+    )
+    CompetitorEntry.objects.create(set=competitor_set, channel=channel)
+    CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=primary_channel,
+        is_primary=True,
+    )
+
+    result = get_competitor_channels(competitor_set)
+
+    assert [item.channel for item in result] == [primary_channel, channel]
+    assert [item.is_primary for item in result] == [True, False]
+
+
+def test_helper_query_count(owner, channel, django_assert_num_queries):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    CompetitorEntry.objects.create(set=competitor_set, channel=channel)
+    ChannelStats.objects.create(channel=channel, participants_count=100)
+
+    with django_assert_num_queries(2):
+        result = get_competitor_channels(competitor_set)
+        assert len(result) == 1
+        assert result[0].channel.title == channel.title
+        assert result[0].latest_stats.participants_count == 100
+
+    for channel_id in range(1002, 1006):
+        other_channel = TelegramChannel.objects.create(
+            channel_id=channel_id,
+            title=f"Канал {channel_id}",
+        )
+        CompetitorEntry.objects.create(
+            set=competitor_set,
+            channel=other_channel,
+        )
+        ChannelStats.objects.create(
+            channel=other_channel,
+            participants_count=100,
+        )
+
+    with django_assert_num_queries(2):
+        result = get_competitor_channels(competitor_set)
+        assert len(result) == 5
+        for item in result:
+            assert item.channel.title
+            assert item.latest_stats.participants_count == 100
