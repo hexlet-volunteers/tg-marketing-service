@@ -6,6 +6,8 @@ from guardian.admin import GuardedModelAdmin
 from apps.parser.models import (
     ChannelModerator,
     ChannelStats,
+    CompetitorEntry,
+    CompetitorSet,
     Post,
     PostAnalysis,
     PostReaction,
@@ -142,6 +144,38 @@ class ChannelModeratorAdmin(GuardedModelAdmin):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[ChannelModerator]:
         return super().get_queryset(request).select_related("user", "channel")  # type: ignore[no-untyped-call]
+
+
+class CompetitorEntryInline(admin.TabularInline):
+    model = CompetitorEntry
+    extra = 0
+    fields = ["channel", "is_primary", "added_at"]
+    readonly_fields = ["added_at"]
+    autocomplete_fields = ["channel"]
+
+
+@admin.register(CompetitorSet)
+class CompetitorSetAdmin(admin.ModelAdmin):
+    list_display = ["name", "owner", "created_at"]
+    search_fields = ["name", "owner__username"]
+    readonly_fields = ["created_at"]
+    list_select_related = ["owner"]
+    autocomplete_fields = ["owner"]
+    inlines = [CompetitorEntryInline]
+
+
+@admin.register(CompetitorEntry)
+class CompetitorEntryAdmin(admin.ModelAdmin):
+    list_display = ["set", "channel", "is_primary", "added_at"]
+    list_filter = ["is_primary", "added_at"]
+    search_fields = [
+        "set__name",
+        "channel__title",
+        "channel__username",
+    ]
+    readonly_fields = ["added_at"]
+    list_select_related = ["set", "channel"]
+    autocomplete_fields = ["set", "channel"]
 
 
 class PostReactionInline(admin.TabularInline):

@@ -1,7 +1,9 @@
 from datetime import timedelta
 
 import pytest
+from django.contrib import admin
 from django.db import IntegrityError, transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.parser.models import (
@@ -432,3 +434,59 @@ def test_helper_query_count(owner, channel, django_assert_num_queries):
         for item in result:
             assert item.channel.title
             assert item.latest_stats.participants_count == 100
+
+
+def test_competitor_set_admin_registered():
+    assert admin.site.is_registered(CompetitorSet)
+
+
+def test_competitor_entry_admin_registered():
+    assert admin.site.is_registered(CompetitorEntry)
+
+
+def test_competitor_set_admin_page(admin_client, owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    entry = CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=channel,
+    )
+
+    response = admin_client.get(
+        reverse("admin:parser_competitorset_changelist"),
+    )
+    assert response.status_code == 200
+    assert competitor_set in response.context["cl"].result_list
+
+    response = admin_client.get(
+        reverse("admin:parser_competitorset_change", args=[competitor_set.pk]),
+    )
+    assert response.status_code == 200
+    inline = response.context["inline_admin_formsets"][0]
+    assert entry in inline.formset.queryset
+
+
+def test_competitor_entry_admin_page(admin_client, owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    entry = CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=channel,
+        is_primary=True,
+    )
+
+    response = admin_client.get(
+        reverse("admin:parser_competitorentry_changelist"),
+    )
+    assert response.status_code == 200
+    assert entry in response.context["cl"].result_list
+
+    response = admin_client.get(
+        reverse("admin:parser_competitorentry_change", args=[entry.pk]),
+    )
+    assert response.status_code == 200
+    assert response.context["adminform"].form.instance == entry
