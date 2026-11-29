@@ -190,3 +190,62 @@ def test_update_is_primary(owner, channel):
     entry.refresh_from_db()
 
     assert entry.is_primary is True
+
+
+def test_user_competitor_sets(owner):
+    first_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Первый набор",
+    )
+    second_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Второй набор",
+    )
+
+    assert set(owner.competitor_sets.all()) == {
+        first_set,
+        second_set,
+    }
+
+
+def test_user_competitor_sets_are_isolated(owner):
+    other_user = User.objects.create_user(
+        username="other_owner",
+        email="other_owner@example.com",
+        role="user",
+    )
+    own_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Мой набор",
+    )
+    other_set = CompetitorSet.objects.create(
+        owner=other_user,
+        name="Чужой набор",
+    )
+
+    assert list(owner.competitor_sets.all()) == [own_set]
+    assert list(other_user.competitor_sets.all()) == [other_set]
+
+
+def test_user_without_competitor_sets(owner):
+    assert not owner.competitor_sets.exists()
+
+
+def test_delete_owner_cascades_competitor_sets(owner, channel):
+    competitor_set = CompetitorSet.objects.create(
+        owner=owner,
+        name="Конкуренты",
+    )
+    entry = CompetitorEntry.objects.create(
+        set=competitor_set,
+        channel=channel,
+    )
+
+    set_pk = competitor_set.pk
+    entry_pk = entry.pk
+
+    owner.delete()
+
+    assert not CompetitorSet.objects.filter(pk=set_pk).exists()
+    assert not CompetitorEntry.objects.filter(pk=entry_pk).exists()
+    assert TelegramChannel.objects.filter(pk=channel.pk).exists()
