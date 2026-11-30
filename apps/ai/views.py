@@ -37,7 +37,7 @@ def _error(message: str, status: int) -> JsonResponse:
 class AskAIView(View):
     """POST: вопрос AI о канале автора.
 
-    Тело запроса: {"channel": int, "question": str}.
+    Тело запроса: {"channel": <Telegram channel_id>, "question": str}.
     """
 
     def post(self, request: HttpRequest) -> JsonResponse:
@@ -78,8 +78,9 @@ class AskAIView(View):
         # Для чужого и несуществующего канала ответ одинаковый,
         # чтобы не раскрывать, какие каналы есть в базе.
         channel = TelegramChannel.objects.filter(
-            pk=channel_id, moderators__user=request.user
+            channel_id=channel_id, moderators__user=request.user
         ).first()
+
         if channel is None:
             return _error("Нет доступа к каналу.", 403)
 
