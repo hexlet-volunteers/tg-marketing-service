@@ -205,6 +205,70 @@ class ChannelStats(models.Model):
         return f"{self.channel} - {self.parsed_at}"
 
 
+class CompetitorSet(models.Model):
+    """Набор конкурентов пользователя."""
+
+    owner = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="competitor_sets",
+        verbose_name="Владелец",
+    )
+    name = models.CharField(
+        max_length=255,
+        verbose_name="Название набора",
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Дата создания",
+    )
+
+    class Meta:
+        verbose_name = "Набор конкурентов"
+        verbose_name_plural = "Наборы конкурентов"
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class CompetitorEntry(models.Model):
+    """Канал в наборе конкурентов."""
+
+    set = models.ForeignKey(
+        CompetitorSet,
+        on_delete=models.CASCADE,
+        related_name="entries",
+        verbose_name="Набор",
+    )
+    channel = models.ForeignKey(
+        TelegramChannel,
+        on_delete=models.CASCADE,
+        related_name="competitor_entries",
+        verbose_name="Канал",
+    )
+    added_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Дата добавления",
+    )
+    is_primary = models.BooleanField(
+        default=False,
+        verbose_name="Основной канал",
+    )
+
+    class Meta:
+        verbose_name = "Конкурент"
+        verbose_name_plural = "Конкуренты"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["set", "channel"],
+                name="unique_competitor_set_channel",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.set.name}: {self.channel.title}"
+
+
 class AIInsight(models.Model):
     """Модель для хранения AI-предложений для пользователей"""
 
