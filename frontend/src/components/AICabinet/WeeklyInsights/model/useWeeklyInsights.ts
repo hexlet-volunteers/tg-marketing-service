@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import type { Insight, EmptyStateVariant  } from "@/types/aiCabinet";
+import type { Insight, InsightWithId, EmptyStateVariant  } from "@/types/aiCabinet";
 
 /**
  * Кастомный хук для управления бизнес-логикой блока инсайтов.
@@ -18,23 +18,30 @@ import type { Insight, EmptyStateVariant  } from "@/types/aiCabinet";
  * - `emptyStateVariant`: тип заглушки для отображения в `InsightsEmptyState`.
  */
 
+const addIds = (insights: Insight[]): InsightWithId[] =>
+  insights.map((insight) => ({
+    ...insight,
+    id: crypto.randomUUID(),
+  }));
+
 
 export const useWeeklyInsights = (initialInsights: Insight[] = []) => {
-  const [list, setList] = useState(initialInsights);
-  const [deletingIds, setDeletingIds] = useState<Set<string | number>>(new Set());
+  const [list, setList] = useState<InsightWithId[]>(addIds(initialInsights));
 
-  const timeoutsRef = useRef<Map<string | number, number>>(new Map());
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
+  const timeoutsRef = useRef<Map<string, number>>(new Map());
 
-  const handleDismiss = (itemId: string | number) => {
+  const handleDismiss = (itemId: string) => {
     setDeletingIds((prev) => new Set(prev).add(itemId));
 
-    if (timeoutsRef.current.has(itemId)) {
-      clearTimeout(timeoutsRef.current.get(itemId));
+    const existingTimeout = timeoutsRef.current.get(itemId);
+    if (existingTimeout) {
+      clearTimeout(existingTimeout);
     }
 
-    const timerId = setTimeout(() => {
-      setList((prev) => prev.filter((_, index) => index !== itemId));
-      
+    const timerId = window.setTimeout(() => {
+      setList((prev) => prev.filter((item) => item.id !== itemId));
+
       setDeletingIds((prev) => {
         const next = new Set(prev);
         next.delete(itemId);
@@ -47,24 +54,18 @@ export const useWeeklyInsights = (initialInsights: Insight[] = []) => {
     timeoutsRef.current.set(itemId, timerId);
   };
 
- useEffect(() => {
-  const timeouts = timeoutsRef.current; 
+  useEffect(() => {
+    const timeouts = timeoutsRef.current;
 
-  return () => {
-    timeouts.forEach((timerId) => clearTimeout(timerId));
-    timeouts.clear();
-  };
-}, []);
+    return () => {
+      timeouts.forEach((timerId) => clearTimeout(timerId));
+      timeouts.clear();
+    };
+  }, []);
 
   const isEmpty = list.length === 0;
   const emptyStateVariant: EmptyStateVariant =
     initialInsights.length > 0 ? "all-read" : "no-insights";
 
-  return {
-    list,
-    deletingIds,
-    handleDismiss,
-    isEmpty,
-    emptyStateVariant,
-  };
+  return { list, deletingIds, handleDismiss, isEmpty, emptyStateVariant };
 };
