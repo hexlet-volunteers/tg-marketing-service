@@ -58,6 +58,10 @@ def build_channel_context(channel: TelegramChannel) -> dict[str, Any]:
         "daily_growth": last_stat.daily_growth if last_stat else 0,
         "average_views": channel.average_views,
         "last_messages_block": build_last_messages_block(channel),
+        
+        # TODO: подставить реальные данные, когда они появятся в БД
+        "competitors_block": "нет данных",
+        "best_time_block": "нет данных",
     }
 
 

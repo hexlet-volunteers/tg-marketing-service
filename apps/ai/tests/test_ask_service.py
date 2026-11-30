@@ -111,3 +111,10 @@ def test_long_message_text_is_truncated(settings, channel):
 
     assert "я" * 300 in prompt
     assert "я" * 301 not in prompt
+
+
+def test_prompt_marks_missing_competitors_and_best_time(settings, channel):
+    prompt = _ask_and_get_prompt(channel, settings)
+
+    assert "<competitors>\nнет данных\n</competitors>" in prompt
+    assert "<best_time>\nнет данных\n</best_time>" in prompt
