@@ -620,7 +620,8 @@ best-time в БД пока нет: для них в промпт передаё�
 
 - POST-эндпоинт: `POST /author/ask-ai/`, тело `application/json`, ответ —
   JSON (не Inertia-страница).
-- Запрос: `{"channel": <TelegramChannel.pk>, "question": "<текст>"}`.
+- Запрос: `{"channel": <channel_id>, "question": "<текст>"}`, где
+  `channel_id` это Telegram ID канала (тот же `id`, что в карточках каналов).
 - `question`: непустой, после `strip()` не длиннее 500 символов.
 - Права: пользователь должен быть модератором канала (`ChannelModerator`).
 - Лимит: `ASK_AI_RATE_LIMIT` (по умолчанию `10/m` на пользователя).
