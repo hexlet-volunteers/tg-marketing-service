@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import {
  Stack,
  Group,
@@ -43,12 +43,12 @@ const WeeklyInsights: React.FC<WeeklyInsightsProps> = ({
     ) : (
     /* Список инсайтов с анимацией */
     <Stack gap="sm">
-     {list.map((ins, itemId) => {
-      const isDeleting = deletingIds.has(itemId);
+     {list.map((ins) => {
+      const isDeleting = deletingIds.has(ins.id);
 
       return (
        <Collapse
-        key={itemId}
+        key={ins.id}
         expanded={!isDeleting}
         transitionDuration={250}
         transitionTimingFunction="ease"
@@ -71,7 +71,7 @@ const WeeklyInsights: React.FC<WeeklyInsightsProps> = ({
                variant="subtle"
                color="gray"
                size="sm"
-               onClick={() => handleDismiss(itemId)}
+               onClick={() => handleDismiss(ins.id)}
                aria-label="Отметить как прочитанное"
               >
                <IconCheck size={14} />
