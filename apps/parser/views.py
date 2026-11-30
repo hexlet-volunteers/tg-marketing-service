@@ -1,15 +1,17 @@
 import logging
+from datetime import timedelta
 from typing import Any, cast
 
 from asgiref.sync import async_to_sync
-from django.contrib import messages
+from django.conf import settings
 from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.utils import timezone
-from django.views.generic import DetailView, FormView, ListView, View
+from django.views.generic import FormView, ListView, View
+from django_ratelimit.core import get_usage  # type: ignore[import-untyped]
 from inertia import render as inertia_render
 from telethon import TelegramClient
 from telethon.sessions import StringSession
@@ -24,6 +26,11 @@ from apps.parser.models import ChannelStats, Post, TelegramChannel
 from apps.parser.parser import tg_parser
 from apps.parser.serializers import PostSerializer
 from apps.parser.services.channel_cards import build_channel_card
+from apps.parser.services.channel_dashboard import (
+    build_channel_dashboard,
+    parse_dashboard_period,
+)
+from apps.parser.services.channel_parse import build_parser_props
 from apps.parser.types import (
     ChannelDataForSave,
     ParsedChannelResult,
@@ -41,10 +48,61 @@ from mocks.parser import MOCK_COMPARE_METRICS
 log = logging.getLogger(__name__)
 
 
+def is_channel_in_cooldown(channel: TelegramChannel) -> bool:
+    """Проверяет, был ли канал успешно запаршен в пределах кулдауна."""
+    last_stats = (
+        ChannelStats.objects.filter(channel=channel)
+        .order_by("-parsed_at")
+        .first()
+    )
+
+    if last_stats is None:
+        return False
+
+    cooldown = timedelta(hours=settings.PARSER_COOLDOWN_HOURS)
+    return timezone.now() - last_stats.parsed_at < cooldown
+
+
 class ParserView(UserAuthenticationCheckMixin, FormView):
+    """Форма добавления канала через парсинг (Inertia: ``Parser``).
+
+    component: Parser
+    props (``ParserPropsDTO``):
+        form: значения полей и ошибки ``ChannelParseForm``.
+            На GET — initial-значения, на невалидном POST — эхо
+            введённых значений и ``form.errors.get_json_data()``.
+        options: справочники формы — ``categories`` и границы
+            ``limit`` (``limit_min``/``limit_max``/``limit_initial``).
+    url: ``/parser/``
+        GET — форма добавления; POST — парсинг канала, при успехе
+        redirect на ``parser:list``, при ошибках — повторный рендер
+        компонента со статусом 200.
+
+    Props собирает ``apps/parser/services/channel_parse.py``.
+    Доступна только авторизованным пользователям (миксин).
+    """
+
     form_class = ChannelParseForm
-    template_name = "parser/parse_channel.html"
     success_url = reverse_lazy("parser:list")
+
+    def get(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        return render_inertia_from_dto(
+            request,
+            "Parser",
+            props=build_parser_props(self.get_form()),
+        )
+
+    def form_invalid(self, form: ChannelParseForm) -> HttpResponse:
+        return render_inertia_from_dto(
+            self.request,
+            "Parser",
+            props=build_parser_props(form),
+        )
 
     def get_telegram_client(self) -> TelegramClient:
         """Get Telegram client for parser work"""
@@ -139,6 +197,30 @@ class ParserView(UserAuthenticationCheckMixin, FormView):
             f"- participants: {current_count} growth: {daily_growth}"
         )
 
+    def post(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        usage = get_usage(
+            request,
+            group="parser_channel_submission",
+            key="user",
+            rate=settings.PARSER_RATE_LIMIT,
+            method="POST",
+            increment=True,
+        )
+        if usage and usage["should_limit"]:
+            form = self.get_form()
+            form.add_error(
+                None,
+                "Вы отправили слишком много запросов. Попробуйте позже.",
+            )
+            return self.form_invalid(form)
+
+        return super().post(request, *args, **kwargs)
+
     def form_valid(self, form: ChannelParseForm) -> HttpResponse:
         """Обработка формы"""
         identifier = form.cleaned_data["channel_identifier"]
@@ -147,28 +229,50 @@ class ParserView(UserAuthenticationCheckMixin, FormView):
         country = form.cleaned_data["country"]
         category = form.cleaned_data["category"]
 
+        user = cast(User, self.request.user)
+
+        pending_count = ModerationRequest.objects.filter(
+            submitted_by=user,
+            status="pending",
+        ).count()
+
+        if pending_count >= settings.PARSER_MAX_PENDING_REQUESTS:
+            form.add_error(
+                None,
+                "У вас уже максимальное количество необработанных заявок. "
+                "Дождитесь рассмотрения предыдущих заявок.",
+            )
+            return self.form_invalid(form)
+
         existing_channel = self.find_existing_channel(identifier)
 
-        if existing_channel:
-            self.request.session["flash"] = {
-                "error": f"Канал {existing_channel.title} уже в каталоге"
-            }
-            return super().form_valid(form)
+        use_saved_data = (
+            existing_channel is not None
+            and is_channel_in_cooldown(existing_channel)
+        )
 
         log.info(
             f"Начинаем обработку данных для канала; "
             f"- {identifier} лимит - {limit}"
         )
         try:
-            # Start async parsing function
-            async_parser = async_to_sync(self.async_tg_parser)
-            parsed_data = async_parser(identifier, limit)
-            if parsed_data is None:
-                form.add_error(None, "Не удалось получить данные канала")
-                return self.form_invalid(form)
-            channel_data = ChannelDataForSave(
-                **normalize_channel_data(parsed_data)
-            )
+            if use_saved_data and existing_channel is not None:
+                saved_data = existing_channel.get_data()
+                saved_data["channel_id"] = saved_data.pop("id")
+                channel_data = ChannelDataForSave(
+                    **normalize_channel_data(saved_data)
+                )
+            else:
+                async_parser = async_to_sync(self.async_tg_parser)
+                parsed_data = async_parser(identifier, limit)
+
+                if parsed_data is None:
+                    form.add_error(None, "Не удалось получить данные канала")
+                    return self.form_invalid(form)
+
+                channel_data = ChannelDataForSave(
+                    **normalize_channel_data(parsed_data)
+                )
             channel_data.update(
                 {"language": language, "country": country, "category": category}
             )
@@ -179,11 +283,15 @@ class ParserView(UserAuthenticationCheckMixin, FormView):
             )
 
             # Saving data
-            channel, created = self.save_channel(channel_data)
-            self.save_stats(channel, channel_data)
+            if use_saved_data and existing_channel is not None:
+                channel = existing_channel
+                created = False
+            else:
+                channel, created = self.save_channel(channel_data)
+                self.save_stats(channel, channel_data)
 
             ModerationRequest.objects.create(
-                submitted_by=cast(User, self.request.user),
+                submitted_by=user,
                 channel_identifier=identifier,
                 channel_by=channel,
                 category=category,
@@ -198,7 +306,7 @@ class ParserView(UserAuthenticationCheckMixin, FormView):
                 if created
                 else f"Channel updated: {channel.title}"
             )
-            messages.success(self.request, message)
+            self.request.session["flash"] = {"success": message}
 
             return super().form_valid(form)
 
@@ -231,10 +339,48 @@ class ParserListView(ListView):
         )
 
 
-class ParserDetailView(DetailView):
-    model = TelegramChannel
-    template_name = "parser/channel_detail.html"
-    context_object_name = "channel"
+class ParserDetailView(View):
+    """Дашборд канала (Inertia: ``ChannelDashboard``).
+
+    component: ChannelDashboard
+    props:
+        header (ChannelHeaderDTO): title/username/avatar/category/
+            country/verified; avatar — атрибут канала, сейчас null
+            (в модели нет поля изображения).
+        period (int): 7 | 30 | 90, по умолчанию 30.
+        kpis (list[KpiDTO]): подписчики, средний охват, ER и индекс
+            цитирования с дельтой к предыдущему окну.
+        growth (list[GrowthPointDTO]): ``{date, subscribers}`` по дням
+            периода, пропуски переносятся вперёд.
+        ai_advice (list[AiAdviceDTO]): AIInsight текущего пользователя
+            по каналу (анонимам — пусто).
+        latest_posts (list[LatestPostDTO]): последние посты из
+            ``last_messages`` со ссылкой на пост.
+    url: ``GET /parser/<pk>/?period=7|30|90``.
+
+    Доступны только публичные каналы (``is_public=True``): страница
+    открывается из каталога, непубличные — зона модерации.
+    ``csrfToken`` приходит из ``SharedInertiaPropsMiddleware``.
+    """
+
+    def get(
+        self,
+        request: HttpRequest,
+        *args: Any,
+        **kwargs: Any,
+    ) -> HttpResponse:
+        channel = get_object_or_404(
+            TelegramChannel, pk=kwargs["pk"], is_public=True
+        )
+        period = parse_dashboard_period(request.GET.get("period"))
+        user = request.user if request.user.is_authenticated else None
+        dto = build_channel_dashboard(channel, period, user=user)
+
+        return render_inertia_from_dto(
+            request,
+            "ChannelDashboard",
+            props=dto,
+        )
 
 
 class ChannelLookupView(View):

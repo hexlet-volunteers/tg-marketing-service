@@ -27,6 +27,7 @@ dependencies = [
     "pydantic>=2.13.4",
     "anthropic>=0.117.0",
     "pytest-asyncio>=1.4.0",
+    "django-ratelimit>=4.1.0",
 ]
 
 
@@ -37,6 +38,9 @@ find = { where = [], include = ["apps/*", "config"] }
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = "test_*.py"
 asyncio_mode = "auto"
+
+[tool.uv]
+constraint-dependencies = ["tornado>=6.6.1"]
 
 [dependency-groups]
 dev = [
