@@ -9,7 +9,7 @@ from django.db.models.functions import ExtractHour, ExtractIsoWeekDay
 from apps.parser.models import Post, PostReaction, TelegramChannel
 
 
-def engagement_rate(interactions: int, views: int) -> float:
+def engagement_rate(interactions: float, views: float) -> float:
     """
     Вычисляет ER: (reactions + comments + forwards) / views.
     """
@@ -18,7 +18,7 @@ def engagement_rate(interactions: int, views: int) -> float:
     return round(interactions / views, 4)
 
 
-def average_reach(total_reach: int, count: int) -> float:
+def average_reach(total_reach: float, count: float) -> float:
     """
     Вычисляет средний охват.
     """
@@ -28,8 +28,8 @@ def average_reach(total_reach: int, count: int) -> float:
 
 
 def growth_30d(
-    current_count: int, past_count: Optional[int]
-) -> Tuple[int, float]:
+    current_count: float, past_count: Optional[float]
+) -> Tuple[float, float]:
     """
     Вычисляет дельту прироста за 30 дней.
     Возвращает кортеж (абсолютное значение, процентное значение).

@@ -164,12 +164,12 @@ class DashboardService:
                 )
 
                 er_val = (
-                    engagement_rate(int(interactions), int(avg_views))
+                    engagement_rate(interactions, avg_views)
                     if avg_views > 0
                     else 0.0
                 )
                 avg_reach_val = (
-                    calc_average_reach(int(total_views), int(posts_count))
+                    calc_average_reach(total_views, posts_count)
                     if posts_count > 0
                     else 0.0
                 )
@@ -197,7 +197,7 @@ class DashboardService:
                         average_reach=avg_reach_val,
                         citation_index=citation_idx,
                         growth_30d=Growth30dDTO(
-                            abs=abs_growth, percent=round(pct_growth, 2)
+                            abs=int(abs_growth), percent=round(pct_growth, 2)
                         ),
                         is_verified=bool(channel.is_verified),
                     )
@@ -309,12 +309,10 @@ class DashboardService:
         posts_count = getattr(channel, "posts_count_val", 0) or 0
 
         er_val = (
-            engagement_rate(int(interactions), int(avg_views))
-            if avg_views > 0
-            else 0.0
+            engagement_rate(interactions, avg_views) if avg_views > 0 else 0.0
         )
         avg_reach_val = (
-            calc_average_reach(int(total_views), int(posts_count))
+            calc_average_reach(total_views, posts_count)
             if posts_count > 0
             else 0.0
         )
@@ -358,17 +356,13 @@ class DashboardService:
         posts_count = getattr(channel, "posts_count_val", 0) or 0
 
         er_val = (
-            engagement_rate(int(interactions), int(avg_views))
-            if avg_views > 0
-            else 0.0
+            engagement_rate(interactions, avg_views) if avg_views > 0 else 0.0
         )
         avg_reach = (
-            calc_average_reach(int(total_views), int(posts_count))
+            calc_average_reach(total_views, posts_count)
             if posts_count > 0
             else 0.0
         )
-
-        growth_dict = self._get_growth_30d_dict(channel)
 
         return [
             {
@@ -391,25 +385,12 @@ class DashboardService:
                 },
                 "Индекс цитирования",
             ),
-            self._merge_missing_kpi(
-                {
-                    "label": "Прирост (30д)",
-                    "value": growth_dict["abs"],
-                    "percentDelta": growth_dict["percent"],
-                    "positive": growth_dict["abs"] >= 0,
-                },
-                "Прирост (30д)",
-            ),
         ]
 
     def _get_growth_30d_dict(self, channel: Any) -> dict[str, Any]:
-        """Вспомогательный метод, возвращающий DICT вместо DTO для JSON."""
-        history = getattr(channel, "historical_stats_list", [])
-        latest = history[0] if history else None
-        if not latest:
-            return {"abs": 0, "percent": 0.0}
+        """Возвращает прирост числа подписчиков за последние 30 дней."""
+        thirty_days_ago = timezone.now() - timedelta(days=30)
 
-        thirty_days_ago = latest.parsed_at - timedelta(days=30)
         past = (
             channel.channelstats_set.filter(parsed_at__lte=thirty_days_ago)
             .order_by("-parsed_at")
@@ -417,10 +398,14 @@ class DashboardService:
         )
 
         abs_val, pct_val = growth_30d(
-            latest.participants_count,
+            channel.participants_count,
             past.participants_count if past else None,
         )
-        return {"abs": abs_val, "percent": round(pct_val, 2)}
+
+        return {
+            "abs": abs_val,
+            "percent": round(pct_val, 2),
+        }
 
     @staticmethod
     def _merge_missing_kpi(

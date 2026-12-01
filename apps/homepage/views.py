@@ -106,8 +106,14 @@ class DashboardView(View):
                 "verified": true,
                 "country": "Россия",
                 "imageUrl": "",
-                "er": 8.3,
-                "growth_30d": 3.2
+                "er_percent": 8.3,
+                "average_reach": 5400.0,
+                "citation_index": 4.5,
+                "growth_30d": {
+                    "abs": 1200,
+                    "percent": 3.2
+                }
+
             },
             "kpis": [
                 {
@@ -132,12 +138,6 @@ class DashboardView(View):
                     "value": 5,
                     "positive": true
                 },
-                {
-                    "label": "Прирост (30д)",
-                    "value": 1200,
-                    "percentDelta": 2.5,
-                    "positive": true
-                }
             ],
             "growthData": [
                 {"date": "01.06", "подписчики": 134200}
@@ -163,7 +163,6 @@ class DashboardView(View):
     - days_left: дней до конца текущего периода подписки (Subscription)
     - is_auto: признак ручной или автоматической коллекции
     - channel/kpis/growthData/posts: данные БД + моки для отсутствующих полей
-    - KPI: включает 4 основные метрики + прирост
     """
 
     def get(
