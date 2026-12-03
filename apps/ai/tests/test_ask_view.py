@@ -50,26 +50,26 @@ def post(client, payload):
 
 
 def test_anonymous_gets_401(client, channel):
-    response = post(client, {"channel": channel.channel_id,
-                              "question": "Привет?"})
+    response = post(
+        client, {"channel": channel.channel_id, "question": "Привет?"}
+    )
     assert response.status_code == 401
 
 
 def test_not_moderator_gets_403(client, channel, django_user_model):
     stranger = django_user_model.objects.create_user(
-        username="stranger", email="s@example.com",
-          password="pass12345"
+        username="stranger", email="s@example.com", password="pass12345"
     )
     client.force_login(stranger)
-    response = post(client, {"channel": channel.channel_id,
-                              "question": "Привет?"})
+    response = post(
+        client, {"channel": channel.channel_id, "question": "Привет?"}
+    )
     assert response.status_code == 403
 
 
 def test_unknown_channel_gets_same_403(client, user):
     client.force_login(user)
-    response = post(client, {"channel": 999999,
-                              "question": "Привет?"})
+    response = post(client, {"channel": 999999, "question": "Привет?"})
     assert response.status_code == 403
 
 
@@ -91,15 +91,15 @@ def test_invalid_payload_gets_400(client, user, payload):
 
 def test_invalid_json_gets_400(client, user):
     client.force_login(user)
-    response = client.post(URL, data="не json",
-                            content_type="application/json")
+    response = client.post(URL, data="не json", content_type="application/json")
     assert response.status_code == 400
 
 
 def test_owner_gets_fallback_answer(client, user, channel):
     client.force_login(user)
-    response = post(client, {"channel": channel.channel_id,
-                              "question": "Как дела?"})
+    response = post(
+        client, {"channel": channel.channel_id, "question": "Как дела?"}
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -110,8 +110,7 @@ def test_owner_gets_fallback_answer(client, user, channel):
 def test_rate_limit_gets_429(client, user, channel, settings):
     settings.ASK_AI_RATE_LIMIT = "2/m"
     client.force_login(user)
-    payload = {"channel": channel.channel_id,
-                "question": "Как дела?"}
+    payload = {"channel": channel.channel_id, "question": "Как дела?"}
 
     assert post(client, payload).status_code == 200
     assert post(client, payload).status_code == 200
@@ -121,6 +120,5 @@ def test_rate_limit_gets_429(client, user, channel, settings):
 def test_db_pk_is_not_accepted_as_channel_id(client, user, channel):
     client.force_login(user)
     # pk из нашей БД не должен подходить: ищем по Telegram channel_id
-    response = post(client, {"channel": channel.pk,
-                              "question": "Привет?"})
+    response = post(client, {"channel": channel.pk, "question": "Привет?"})
     assert response.status_code == 403
