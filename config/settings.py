@@ -14,10 +14,11 @@ from typing import cast
 import os
 from pathlib import Path
 from celery.schedules import crontab
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 import dj_database_url
 
-from .utils import env_bool
+from .utils import env_bool, env_list
 
 load_dotenv()
 
@@ -79,17 +80,14 @@ CELERY_BEAT_SCHEDULE = {
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv("SECRET_KEY")
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    raise ImproperlyConfigured("SECRET_KEY environment variable is required")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env_bool("DEBUG", default=False)
 
-ALLOWED_HOSTS = ["*"]
-TRUSTED_PROXY_IPS = [
-    value.strip()
-    for value in os.getenv("TRUSTED_PROXY_IPS", "").split(",")
-    if value.strip()
-]
+TRUSTED_PROXY_IPS = env_list("TRUSTED_PROXY_IPS")
 
 
 # Application definition
@@ -273,14 +271,44 @@ STATICFILES_DIRS = [str(BASE_DIR / "frontend" / "static")]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "users.User"
 
+# Security and environment-specific settings
+
+SECURE_PROXY_SSL_HEADER: tuple[str, str] | None = None
+
 if os.getenv("PROD") == "t":
-    # ALLOWED_HOSTS = ['example.com']
-    # will configure SMTP in future
-    ...
+    ALLOWED_HOSTS = env_list("ALLOWED_HOSTS") or [
+        "hexlet-price-tracker-8znh.onrender.com"
+    ]
+    CSRF_TRUSTED_ORIGINS = [
+        f"https://{host}" for host in ALLOWED_HOSTS if host != "*"
+    ]
+
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    CSRF_COOKIE_SAMESITE = "Lax"
+    # Inertia/axios reads XSRF-TOKEN from JS, so it must stay readable.
+    CSRF_COOKIE_HTTPONLY = False
+    SECURE_SSL_REDIRECT = True
+    # Render terminates TLS and forwards the original scheme.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    # Start with one hour and raise to 31536000 after HTTPS is verified.
+    # Browsers only honour PRELOAD when max-age is at least one year.
+    SECURE_HSTS_SECONDS = 3600
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
 else:
     ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+    CSRF_TRUSTED_ORIGINS = []
     # Email settings for development - emails will be printed to console
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    # Local development must keep working over plain HTTP.
+    SESSION_COOKIE_SECURE = False
+    CSRF_COOKIE_SECURE = False
+    SECURE_SSL_REDIRECT = False
+    SECURE_HSTS_SECONDS = 0
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+    SECURE_HSTS_PRELOAD = False
 
 
 # Inertia settings
