@@ -241,6 +241,62 @@ ASK_V1 = PromptTemplate(
     ),
 )
 
+ASK_V2 = PromptTemplate(
+    name="ask",
+    version="v2",
+    description=(
+        "Свободный вопрос о своём канале: статистика, последние посты, "
+        "конкуренты и лучшее время публикаций"
+    ),
+    system=(
+        "Ты — аналитик-помощник владельца Telegram-канала. Отвечай на "
+        "вопрос пользователя, используя только предоставленные данные "
+        "о канале.\n" + COMMON_INSTRUCTIONS + "\n"
+        "Данные о канале лежат в теге <channel>, его последние посты — "
+        "в теге <recent_posts>, конкуренты — в теге <competitors>, "
+        "сведения о лучшем времени публикаций — в теге <best_time>, "
+        "вопрос пользователя — в теге <question>.\n"
+        'Формат ответа: {"answer": str}. Если в каком-то теге указано '
+        '"нет данных" или данных недостаточно для точного ответа, '
+        'скажи об этом в поле "answer" и не выдумывай недостающее.'
+    ),
+    user_template=(
+        "<channel>\n"
+        "Название: {channel_title}\n"
+        "Категория: {category}\n"
+        "Описание: {channel_description}\n"
+        "Число подписчиков: {participants_count}\n"
+        "Среднесуточный прирост подписчиков: {daily_growth}\n"
+        "Среднее число просмотров на пост: {average_views}\n"
+        "</channel>\n\n"
+        "<recent_posts>\n"
+        "{last_messages_block}\n"
+        "</recent_posts>\n\n"
+        "<competitors>\n"
+        "{competitors_block}\n"
+        "</competitors>\n\n"
+        "<best_time>\n"
+        "{best_time_block}\n"
+        "</best_time>\n\n"
+        "<question>\n"
+        "{question}\n"
+        "</question>\n\n"
+        "Ответь на вопрос пользователя из тега <question>."
+    ),
+    variables=(
+        "channel_title",
+        "category",
+        "channel_description",
+        "participants_count",
+        "daily_growth",
+        "average_views",
+        "last_messages_block",
+        "competitors_block",
+        "best_time_block",
+        "question",
+    ),
+)
+
 COMPARE_V1 = PromptTemplate(
     name="compare",
     version="v1",
@@ -339,7 +395,7 @@ PROMPTS: dict[str, dict[str, PromptTemplate]] = {
     "best-time": {"v1": BEST_TIME_V1},
     "insights": {"v1": INSIGHTS_V1},
     "post-analysis": {"v1": POST_ANALYSIS_V1},
-    "ask": {"v1": ASK_V1},
+    "ask": {"v1": ASK_V1, "v2": ASK_V2},
     "compare": {"v1": COMPARE_V1},
     "competitor-delta": {"v1": COMPETITOR_DELTA_V1},
     "composer": {"v1": COMPOSER_V1},
@@ -350,7 +406,7 @@ LATEST_VERSIONS: dict[str, str] = {
     "best-time": "v1",
     "insights": "v1",
     "post-analysis": "v1",
-    "ask": "v1",
+    "ask": "v2",
     "compare": "v1",
     "competitor-delta": "v1",
     "composer": "v1",
