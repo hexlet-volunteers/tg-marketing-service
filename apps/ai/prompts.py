@@ -256,6 +256,8 @@ ASK_V2 = PromptTemplate(
         "в теге <recent_posts>, конкуренты — в теге <competitors>, "
         "сведения о лучшем времени публикаций — в теге <best_time>, "
         "вопрос пользователя — в теге <question>.\n"
+        "Время в <best_time> указано в часовом поясе из строки "
+        "«Часовой пояс»; называя время, указывай этот пояс.\n"
         'Формат ответа: {"answer": str}. Если в каком-то теге указано '
         '"нет данных" или данных недостаточно для точного ответа, '
         'скажи об этом в поле "answer" и не выдумывай недостающее.'
@@ -276,6 +278,7 @@ ASK_V2 = PromptTemplate(
         "{competitors_block}\n"
         "</competitors>\n\n"
         "<best_time>\n"
+        "Часовой пояс: {timezone}\n"
         "{best_time_block}\n"
         "</best_time>\n\n"
         "<question>\n"
@@ -292,6 +295,7 @@ ASK_V2 = PromptTemplate(
         "average_views",
         "last_messages_block",
         "competitors_block",
+        "timezone",
         "best_time_block",
         "question",
     ),
