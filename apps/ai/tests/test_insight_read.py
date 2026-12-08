@@ -193,6 +193,7 @@ def test_owner_cannot_mark_another_users_insight(
     response = client.post(insight_read_url(foreign_insight))
 
     assert response.status_code == 404
+    assert response.json() == {"error": "Инсайт не найден"}
     foreign_insight.refresh_from_db()
     assert foreign_insight.is_read is False
 
@@ -214,6 +215,7 @@ def test_owner_cannot_mark_insight_for_unassigned_channel(
     response = client.post(insight_read_url(inaccessible_insight))
 
     assert response.status_code == 404
+    assert response.json() == {"error": "Инсайт не найден"}
     inaccessible_insight.refresh_from_db()
     assert inaccessible_insight.is_read is False
 

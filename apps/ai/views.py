@@ -71,12 +71,17 @@ class InsightReadView(UserAuthenticationCheckMixin, View):
         **kwargs: Any,
     ) -> JsonResponse:
         user = cast(User, request.user)
-        insight = get_object_or_404(
-            AIInsight,
+        insight = AIInsight.objects.filter(
             pk=pk,
             user=user,
             channel__moderators__user=user,
-        )
+        ).first()
+
+        if insight is None:
+            return JsonResponse(
+                {"error": "Инсайт не найден"},
+                status=404,
+            )
 
         insight.is_read = True
         insight.save(update_fields=["is_read"])
