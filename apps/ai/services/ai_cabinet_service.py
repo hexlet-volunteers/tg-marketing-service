@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
+from django.utils import timezone
+
 from apps.ai.dto.ai_cabinet_dto import (
     AICabinetDTO,
     ChannelContextDTO,
@@ -13,6 +17,7 @@ from mocks import ai as ai_mocks
 from mocks.users import DEMO_USERNAMES
 
 INSIGHTS_LIMIT = 4
+INSIGHTS_PERIOD_DAYS = 7
 
 
 class AICabinetService:
@@ -27,9 +32,11 @@ class AICabinetService:
         self,
         user: User,
         channel: TelegramChannel,
+        now: datetime | None = None,
     ) -> None:
         self.user = user
         self.channel = channel
+        self.now = now or timezone.now()
 
     def build(self) -> AICabinetDTO:
         demo_enabled = self._demo_enabled()
@@ -56,18 +63,28 @@ class AICabinetService:
         )
 
     def _build_insights(self) -> list[InsightDTO]:
+        period_start = self.now - timedelta(days=INSIGHTS_PERIOD_DAYS)
         insights = AIInsight.objects.filter(
             user=self.user,
             channel=self.channel,
+            created_at__gte=period_start,
+            created_at__lte=self.now,
+        ).order_by(
+            "is_read",
+            "-created_at",
         )
+
         return [
             InsightDTO.model_validate(
                 {
+                    "id": insight.pk,
                     "type": insight.insight_type,
                     "text": insight.insight_text,
+                    "created_at": insight.created_at,
+                    "is_read": insight.is_read,
                 }
             )
-            for insight in insights.order_by("-created_at")[:INSIGHTS_LIMIT]
+            for insight in insights[:INSIGHTS_LIMIT]
         ]
 
     def _demo_enabled(self) -> bool:

@@ -1,4 +1,7 @@
+from datetime import datetime, timedelta
+
 import pytest
+from django.utils import timezone
 
 from apps.ai.dto.ai_cabinet_dto import AICabinetDTO
 from apps.ai.services.ai_cabinet_service import AICabinetService
@@ -30,6 +33,29 @@ def _create_channel(
     )
 
 
+def _create_insight(
+    *,
+    user: User,
+    channel: TelegramChannel,
+    text: str,
+    insight_type: str,
+    created_at: datetime,
+    is_read: bool = False,
+) -> AIInsight:
+    insight = AIInsight.objects.create(
+        user=user,
+        channel=channel,
+        insight_text=text,
+        insight_type=insight_type,
+        is_read=is_read,
+    )
+    AIInsight.objects.filter(pk=insight.pk).update(
+        created_at=created_at,
+    )
+    insight.refresh_from_db()
+    return insight
+
+
 def test_build_returns_selected_channel_and_empty_sections() -> None:
     user = _create_user("author", "author@example.com")
     channel = _create_channel(100001, "Канал автора")
@@ -48,40 +74,94 @@ def test_build_returns_selected_channel_and_empty_sections() -> None:
     assert dto.heatMapData == {}
 
 
-def test_build_returns_only_selected_channel_insights() -> None:
+def test_build_filters_last_week_and_ranks_unread_first() -> None:
     user = _create_user("author", "author@example.com")
     other_user = _create_user("other", "other@example.com")
-
     selected_channel = _create_channel(100001, "Выбранный канал")
     other_channel = _create_channel(100002, "Другой канал")
+    now = timezone.now()
 
-    AIInsight.objects.create(
+    unread = _create_insight(
         user=user,
         channel=selected_channel,
+        text="Непрочитанная рекомендация",
         insight_type="recommendation",
-        insight_text="Нужный инсайт",
+        created_at=now - timedelta(days=2),
     )
-    AIInsight.objects.create(
+    read = _create_insight(
+        user=user,
+        channel=selected_channel,
+        text="Прочитанный тренд",
+        insight_type="trend",
+        created_at=now - timedelta(days=1),
+        is_read=True,
+    )
+    _create_insight(
+        user=user,
+        channel=selected_channel,
+        text="Старый инсайт",
+        insight_type="warning",
+        created_at=now - timedelta(days=8),
+    )
+    _create_insight(
+        user=user,
+        channel=selected_channel,
+        text="Инсайт из будущего",
+        insight_type="positive",
+        created_at=now + timedelta(days=1),
+    )
+    _create_insight(
         user=user,
         channel=other_channel,
+        text="Инсайт другого канала",
         insight_type="trend",
-        insight_text="Инсайт другого канала",
+        created_at=now - timedelta(days=1),
     )
-    AIInsight.objects.create(
+    _create_insight(
         user=other_user,
         channel=selected_channel,
+        text="Инсайт другого пользователя",
         insight_type="warning",
-        insight_text="Инсайт другого пользователя",
+        created_at=now - timedelta(days=1),
     )
 
     dto = AICabinetService(
         user=user,
         channel=selected_channel,
+        now=now,
     ).build()
 
-    assert [(item.type, item.text) for item in dto.insights] == [
-        ("recommendation", "Нужный инсайт")
+    assert [item.id for item in dto.insights] == [
+        unread.pk,
+        read.pk,
     ]
+    assert [item.text for item in dto.insights] == [
+        "Непрочитанная рекомендация",
+        "Прочитанный тренд",
+    ]
+    assert [item.type for item in dto.insights] == [
+        "recommendation",
+        "trend",
+    ]
+    assert [item.is_read for item in dto.insights] == [
+        False,
+        True,
+    ]
+    assert dto.insights[0].created_at == unread.created_at
+    assert dto.insights[1].created_at == read.created_at
+
+
+def test_build_returns_empty_list_when_week_has_no_insights() -> None:
+    user = _create_user("author", "author@example.com")
+    channel = _create_channel(100001, "Канал автора")
+
+    dto = AICabinetService(
+        user=user,
+        channel=channel,
+        now=timezone.now(),
+    ).build()
+
+    assert dto.insights == []
 
 
 def test_demo_data_enables_mock_sections() -> None:
