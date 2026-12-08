@@ -71,7 +71,8 @@ def _error(message: str, status: int) -> JsonResponse:
 class AskAIView(View):
     """POST: вопрос AI о канале автора.
 
-    Тело запроса: {"channel": <Telegram channel_id>, "question": str}.
+    Тело запроса: {"channel": <pk канала>, "question": str}, где pk тот же,
+    что приходит в props кабинета channel.id.
     """
 
     def post(self, request: HttpRequest) -> JsonResponse:
@@ -96,9 +97,9 @@ class AskAIView(View):
         if not isinstance(payload, dict):
             return _error("Ожидается JSON-объект.", 400)
 
-        channel_id = payload.get("channel")
+        channel_pk = payload.get("channel")
         question = payload.get("question")
-        if not isinstance(channel_id, int) or isinstance(channel_id, bool):
+        if not isinstance(channel_pk, int) or isinstance(channel_pk, bool):
             return _error("Поле channel должно быть числом.", 400)
         if not isinstance(question, str) or not question.strip():
             return _error("Поле question не должно быть пустым.", 400)
@@ -112,13 +113,13 @@ class AskAIView(View):
         # Для чужого и несуществующего канала ответ одинаковый,
         # чтобы не раскрывать, какие каналы есть в базе.
         channel = TelegramChannel.objects.filter(
-            channel_id=channel_id, moderators__user=request.user
+            pk=channel_pk, moderators__user=request.user
         ).first()
 
         if channel is None:
             return _error("Нет доступа к каналу.", 403)
 
-        result = ask_about_channel(channel, question)
+        result = ask_about_channel(channel, question, user=request.user)
         return JsonResponse(
             {"answer": result.answer, "fallback": result.is_fallback}
         )
