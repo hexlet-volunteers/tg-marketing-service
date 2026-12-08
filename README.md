@@ -276,3 +276,4 @@ uv run pre-commit install
 | `make test` / `make lint` / `make lint-fix` / `make typecheck` | Тесты, линтер и проверка типов |
 
 .
+.
