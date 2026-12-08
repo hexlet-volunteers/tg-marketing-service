@@ -118,3 +118,56 @@ def test_prompt_marks_missing_competitors_and_best_time(settings, channel):
 
     assert "<competitors>\nнет данных\n</competitors>" in prompt
     assert "<best_time>\nнет данных\n</best_time>" in prompt
+
+
+@pytest.fixture
+def channel_without_stats():
+    """Канал без ChannelStats и без категории: парсер ещё не отработал."""
+    return TelegramChannel.objects.create(
+        channel_id=2002,
+        username="newchan",
+        title="Новый канал",
+        participants_count=100,
+        average_views=10,
+    )
+
+
+def test_missing_stats_prompt_says_no_data(settings, channel_without_stats):
+    prompt = _ask_and_get_prompt(channel_without_stats, settings)
+
+    assert "Среднесуточный прирост подписчиков: нет данных" in prompt
+
+
+def test_missing_stats_fallback_does_not_claim_zero_growth(
+    settings, channel_without_stats
+):
+    settings.AI_API_KEY = None
+
+    result = ask_about_channel(channel_without_stats, "Как дела?")
+
+    assert result.is_fallback is True
+    assert "прирост за день 0" not in result.answer
+    assert "данных о приросте за день пока нет" in result.answer
+
+
+def test_real_zero_growth_is_kept(settings, channel):
+    """Страж: настоящий 0 из ChannelStats не должен стать «нет данных»."""
+    ChannelStats.objects.create(
+        channel=channel, participants_count=12345, daily_growth=0
+    )
+    settings.AI_API_KEY = None
+
+    result = ask_about_channel(channel, "Как дела?")
+    prompt = _ask_and_get_prompt(channel, settings)
+
+    assert "прирост за день 0" in result.answer
+    assert "Среднесуточный прирост подписчиков: 0" in prompt
+
+
+def test_missing_category_is_not_rendered_as_none(
+    settings, channel_without_stats
+):
+    prompt = _ask_and_get_prompt(channel_without_stats, settings)
+
+    assert "Категория: None" not in prompt
+    assert "Категория: нет данных" in prompt
