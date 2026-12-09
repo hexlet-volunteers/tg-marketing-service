@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from django.db.models import Sum
 from django.utils import timezone
 
 from apps.ai.dto.ai_cabinet_dto import (
@@ -100,17 +101,17 @@ class AICabinetService:
         self,
         period_start: datetime,
     ) -> AIInsight | None:
-        stats = list(
-            ChannelStats.objects.filter(
-                channel=self.channel,
-                parsed_at__gte=period_start,
-                parsed_at__lte=self.now,
-            ).order_by("parsed_at", "pk")
-        )
-        if len(stats) < 2:
+        weekly_growth = ChannelStats.objects.filter(
+            channel=self.channel,
+            parsed_at__gte=period_start,
+            parsed_at__lte=self.now,
+        ).aggregate(
+            total=Sum("daily_growth"),
+        )["total"]
+        if weekly_growth is None:
             return None
 
-        delta = stats[-1].participants_count - stats[0].participants_count
+        delta = int(weekly_growth)
         if delta > 0:
             insight_type = "positive"
             text = (

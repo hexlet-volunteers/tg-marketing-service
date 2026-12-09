@@ -60,11 +60,13 @@ def _create_channel_stat(
     *,
     channel: TelegramChannel,
     participants_count: int,
+    daily_growth: int,
     parsed_at: datetime,
 ) -> ChannelStats:
     stat = ChannelStats.objects.create(
         channel=channel,
         participants_count=participants_count,
+        daily_growth=daily_growth,
     )
     ChannelStats.objects.filter(pk=stat.pk).update(parsed_at=parsed_at)
     stat.refresh_from_db()
@@ -173,11 +175,13 @@ def test_build_generates_insight_from_weekly_channel_stats() -> None:
     _create_channel_stat(
         channel=channel,
         participants_count=100,
+        daily_growth=10,
         parsed_at=now - timedelta(days=6),
     )
     _create_channel_stat(
         channel=channel,
         participants_count=125,
+        daily_growth=15,
         parsed_at=now - timedelta(days=1),
     )
 
@@ -210,13 +214,14 @@ def test_build_generates_insight_from_weekly_channel_stats() -> None:
     assert AIInsight.objects.filter(user=user, channel=channel).count() == 1
 
 
-def test_build_returns_empty_list_when_statistics_are_insufficient() -> None:
+def test_build_generates_insight_when_only_one_stat_exists() -> None:
     user = _create_user("author", "author@example.com")
     channel = _create_channel(100001, "Канал автора")
     now = timezone.now()
     _create_channel_stat(
         channel=channel,
         participants_count=100,
+        daily_growth=-5,
         parsed_at=now - timedelta(days=1),
     )
 
@@ -224,6 +229,21 @@ def test_build_returns_empty_list_when_statistics_are_insufficient() -> None:
         user=user,
         channel=channel,
         now=now,
+    ).build()
+
+    assert len(dto.insights) == 1
+    assert dto.insights[0].type == "warning"
+    assert "сократилась на 5 подписчиков" in dto.insights[0].text
+
+
+def test_build_returns_empty_list_when_week_has_no_statistics() -> None:
+    user = _create_user("author", "author@example.com")
+    channel = _create_channel(100001, "Канал автора")
+
+    dto = AICabinetService(
+        user=user,
+        channel=channel,
+        now=timezone.now(),
     ).build()
 
     assert dto.insights == []
