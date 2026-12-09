@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from apps.ai.dto.ai_cabinet_dto import AICabinetDTO
 from apps.ai.services.ai_cabinet_service import AICabinetService
-from apps.parser.models import AIInsight, TelegramChannel
+from apps.parser.models import AIInsight, ChannelStats, TelegramChannel
 from apps.users.models import User
 from mocks import ai as ai_mocks
 from mocks.users import DEMO_USERNAMES
@@ -54,6 +54,21 @@ def _create_insight(
     )
     insight.refresh_from_db()
     return insight
+
+
+def _create_channel_stat(
+    *,
+    channel: TelegramChannel,
+    participants_count: int,
+    parsed_at: datetime,
+) -> ChannelStats:
+    stat = ChannelStats.objects.create(
+        channel=channel,
+        participants_count=participants_count,
+    )
+    ChannelStats.objects.filter(pk=stat.pk).update(parsed_at=parsed_at)
+    stat.refresh_from_db()
+    return stat
 
 
 def test_build_returns_selected_channel_and_empty_sections() -> None:
@@ -151,14 +166,64 @@ def test_build_filters_last_week_and_ranks_unread_first() -> None:
     assert dto.insights[1].created_at == read.created_at
 
 
-def test_build_returns_empty_list_when_week_has_no_insights() -> None:
+def test_build_generates_insight_from_weekly_channel_stats() -> None:
     user = _create_user("author", "author@example.com")
     channel = _create_channel(100001, "Канал автора")
+    now = timezone.now()
+    _create_channel_stat(
+        channel=channel,
+        participants_count=100,
+        parsed_at=now - timedelta(days=6),
+    )
+    _create_channel_stat(
+        channel=channel,
+        participants_count=125,
+        parsed_at=now - timedelta(days=1),
+    )
 
     dto = AICabinetService(
         user=user,
         channel=channel,
-        now=timezone.now(),
+        now=now,
+    ).build()
+
+    assert len(dto.insights) == 1
+    item = dto.insights[0]
+    assert item.type == "positive"
+    assert "выросла на 25 подписчиков" in item.text
+    assert item.created_at == now
+    assert item.is_read is False
+
+    saved = AIInsight.objects.get(pk=item.id)
+    assert saved.user == user
+    assert saved.channel == channel
+    assert saved.insight_type == "positive"
+    assert saved.insight_text == item.text
+
+    repeated = AICabinetService(
+        user=user,
+        channel=channel,
+        now=now,
+    ).build()
+
+    assert [insight.id for insight in repeated.insights] == [item.id]
+    assert AIInsight.objects.filter(user=user, channel=channel).count() == 1
+
+
+def test_build_returns_empty_list_when_statistics_are_insufficient() -> None:
+    user = _create_user("author", "author@example.com")
+    channel = _create_channel(100001, "Канал автора")
+    now = timezone.now()
+    _create_channel_stat(
+        channel=channel,
+        participants_count=100,
+        parsed_at=now - timedelta(days=1),
+    )
+
+    dto = AICabinetService(
+        user=user,
+        channel=channel,
+        now=now,
     ).build()
 
     assert dto.insights == []
