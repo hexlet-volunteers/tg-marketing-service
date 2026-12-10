@@ -536,3 +536,71 @@ class PostAnalysis(models.Model):
 
     def __str__(self):
         return f"AI Analysis for Post #{self.post.telegram_message_id}"
+
+
+class PostIdea(models.Model):
+    """Карточка идеи для канала."""
+
+    class Status(models.TextChoices):
+        NEW = "new", "Новая"
+        USED = "used", "Использована"
+        ARCHIVED = "archived", "В архиве"
+
+    class SourceSignal(models.TextChoices):
+        AI = "ai", "AI"
+        TREND = "trend", "Тренд"
+        TOPIC = "topic", "Тема"
+
+    channel = models.ForeignKey(
+        TelegramChannel,
+        on_delete=models.CASCADE,
+        related_name="post_ideas",
+        verbose_name="Канал",
+    )
+    title = models.CharField(
+        max_length=255,
+        verbose_name="Заголовок идеи",
+    )
+    description = models.CharField(
+        max_length=255,
+        verbose_name="Описание",
+    )
+    rationale = models.TextField(
+        verbose_name="Обоснование",
+    )
+    suggested_format = models.CharField(
+        max_length=100,
+        verbose_name="Рекомендуемый формат",
+    )
+    est_reach = models.PositiveIntegerField(
+        default=0,
+        verbose_name="Прогноз охвата",
+    )
+    source_signal = models.CharField(
+        max_length=20,
+        choices=SourceSignal.choices,
+        default=SourceSignal.AI,
+        verbose_name="Источник сигнала",
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Дата создания",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.NEW,
+        db_index=True,
+        verbose_name="Статус",
+    )
+
+    class Meta:
+        verbose_name = "Идея поста"
+        verbose_name_plural = "Идеи постов"
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["channel", "status", "-created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.channel})"

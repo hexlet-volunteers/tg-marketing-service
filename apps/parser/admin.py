@@ -10,6 +10,7 @@ from apps.parser.models import (
     CompetitorSet,
     Post,
     PostAnalysis,
+    PostIdea,
     PostReaction,
     TelegramChannel,
 )
@@ -231,6 +232,60 @@ class PostAnalysisAdmin(admin.ModelAdmin):
     list_display = ("post", "created_at", "model_version")
     list_filter = ("created_at",)
     search_fields = ("post__telegram_message_id",)
+
+
+@admin.register(PostIdea)
+class PostIdeaAdmin(admin.ModelAdmin):
+    list_display = [
+        "channel",
+        "title",
+        "suggested_format",
+        "est_reach",
+        "source_signal",
+        "status",
+        "created_at",
+    ]
+    list_filter = ["status", "source_signal", "created_at"]
+    search_fields = [
+        "title",
+        "description",
+        "rationale",
+        "channel__title",
+        "channel__username",
+    ]
+    readonly_fields = ["created_at"]
+    ordering = ["-created_at"]
+    list_select_related = ["channel"]
+    autocomplete_fields = ["channel"]
+
+    fieldsets = (
+        (
+            "Идея",
+            {
+                "fields": (
+                    "channel",
+                    "title",
+                    "description",
+                    "rationale",
+                )
+            },
+        ),
+        (
+            "Параметры",
+            {
+                "fields": (
+                    "suggested_format",
+                    "est_reach",
+                    "source_signal",
+                    "status",
+                )
+            },
+        ),
+        (
+            "Метаданные",
+            {"fields": ("created_at",), "classes": ("collapse",)},
+        ),
+    )
 
 
 # Добавляем inline для модераторов в админку каналов
