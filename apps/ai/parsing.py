@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 class IdeaItem(BaseModel):
     title: str
     description: str
+    rationale: str = ""
     format: str
 
 
