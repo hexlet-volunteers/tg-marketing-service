@@ -193,12 +193,16 @@ def test_owner_receives_selected_channel_insights(
     )
 
     assert response.status_code == 200
-    assert response.json()["props"]["insights"] == [
-        {
-            "type": "recommendation",
-            "text": "Инсайт канала автора",
-        }
-    ]
+    insights = response.json()["props"]["insights"]
+    assert len(insights) == 1
+    assert set(insights[0]) >= {
+        "id",
+        "text",
+        "type",
+        "created_at",
+        "is_read",
+    }
+    assert insights[0]["id"] == channel_insight.pk
 
 
 def test_user_cannot_select_foreign_channel(
