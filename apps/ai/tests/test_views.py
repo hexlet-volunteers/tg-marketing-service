@@ -216,3 +216,23 @@ def test_user_cannot_select_foreign_channel(
     )
 
     assert response.status_code == 404
+
+
+def test_ai_cabinet_has_ask_ai_chips(
+    client,
+    owner: User,
+    owner_assignment: ChannelModerator,
+) -> None:
+    client.force_login(owner)
+
+    response = client.get(
+        reverse("ai:ai_cabinet"),
+        HTTP_X_INERTIA="true",
+    )
+
+    chips = response.json()["props"]["ask_ai"]["chips"]
+    assert len(chips) >= 3
+    for chip in chips:
+        assert set(chip) == {"id", "label", "prompt"}
+        assert chip["label"]
+        assert chip["prompt"]
