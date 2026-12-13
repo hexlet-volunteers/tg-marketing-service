@@ -2,14 +2,7 @@ from typing import Dict, List, Literal
 
 from pydantic import BaseModel, Field
 
-
-class IdeaDTO(BaseModel):
-    """Идея поста в AI-кабинете."""
-
-    title: str
-    reason: str
-    scope: int = Field(ge=0)
-    date: str
+from apps.ai.dto.idea_dto import IdeaCardDTO
 
 
 class InsightDTO(BaseModel):
@@ -42,7 +35,7 @@ class AICabinetDTO(BaseModel):
     """
 
     channel: ChannelContextDTO
-    ideas: List[IdeaDTO] = Field(default_factory=list)
+    ideas: List[IdeaCardDTO] = Field(default_factory=list)
     insights: List[InsightDTO] = Field(default_factory=list)
     competitors: List[CompetitorDTO] = Field(default_factory=list)
     heatMapData: Dict[str, Dict[str, int]] = Field(default_factory=dict)

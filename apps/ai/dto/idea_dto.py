@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 IdeaSourceSignal = Literal["ai", "trend", "topic"]
 """Источник сигнала, на основе которого собрана идея."""
@@ -22,3 +22,23 @@ class IdeaCardDTO(BaseModel):
     sourceSignal: IdeaSourceSignal = "ai"
     status: IdeaStatus = "new"
     createdAt: Optional[datetime] = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def reason(self) -> str:
+        """Alias для текущего фронтенда."""
+        return self.rationale
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def scope(self) -> int:
+        """Alias для текущего фронтенда."""
+        return self.estReach
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def date(self) -> str:
+        """Alias для текущего фронтенда."""
+        if self.createdAt is None:
+            return "на этой неделе"
+        return self.createdAt.strftime("%d.%m")

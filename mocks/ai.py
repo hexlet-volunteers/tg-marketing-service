@@ -1,26 +1,5 @@
 from typing import Any, Dict, List
 
-MOCK_IDEAS: List[Dict[str, Any]] = [
-    {
-        "title": "Обзор новых функций Telegram",
-        "reason": "Актуальная тема, растущий интерес",
-        "scope": 48222,
-        "date": "чт 19:30",
-    },
-    {
-        "title": "Как монетизировать Telegram-канал",
-        "reason": "Высокий спрос среди авторов",
-        "scope": 61800,
-        "date": "ср 20:00",
-    },
-    {
-        "title": "Топ-10 ботов для автоматизации",
-        "reason": "Техническая аудитория ищет инструменты",
-        "scope": 35123,
-        "date": "пт 18:00",
-    },
-]
-
 MOCK_INSIGHTS: List[Dict[str, Any]] = [
     {
         "type": "recommendation",

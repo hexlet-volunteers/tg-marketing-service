@@ -323,3 +323,66 @@ def test_moderator_refreshes_ideas(
         channel=moderator_assignment.channel,
         status=PostIdea.Status.NEW,
     ).exists()
+
+
+def test_owner_receives_saved_post_ideas(
+    client,
+    owner: User,
+    owner_assignment: ChannelModerator,
+) -> None:
+    client.force_login(owner)
+    PostIdea.objects.create(
+        channel=owner_assignment.channel,
+        title="Идея из БД",
+        description="Описание",
+        rationale="Обоснование",
+        suggested_format="опрос",
+        est_reach=1234,
+        source_signal=PostIdea.SourceSignal.TREND,
+        status=PostIdea.Status.NEW,
+    )
+
+    response = client.get(
+        reverse("ai:ai_cabinet"),
+        {"channel_id": owner_assignment.channel_id},
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 200
+    ideas = response.json()["props"]["ideas"]
+    assert len(ideas) == 1
+    assert ideas[0]["title"] == "Идея из БД"
+    assert ideas[0]["description"] == "Описание"
+    assert ideas[0]["rationale"] == "Обоснование"
+    assert ideas[0]["format"] == "опрос"
+    assert ideas[0]["estReach"] == 1234
+    assert ideas[0]["reason"] == "Обоснование"
+    assert ideas[0]["scope"] == 1234
+    assert ideas[0]["date"]
+
+
+def test_owner_receives_fallback_ideas(
+    client,
+    owner: User,
+    owner_assignment: ChannelModerator,
+) -> None:
+    client.force_login(owner)
+    Post.objects.create(
+        channel=owner_assignment.channel,
+        telegram_message_id=1,
+        text="Пост про AI",
+        views=1000,
+        hashtags=["#ai"],
+        published_at=timezone.now(),
+    )
+
+    response = client.get(
+        reverse("ai:ai_cabinet"),
+        {"channel_id": owner_assignment.channel_id},
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 200
+    ideas = response.json()["props"]["ideas"]
+    assert ideas
+    assert ideas[0]["sourceSignal"] == "trend"

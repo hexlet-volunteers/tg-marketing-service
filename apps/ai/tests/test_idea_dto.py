@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 from pydantic import ValidationError
 
@@ -54,3 +56,19 @@ def test_unknown_source_signal_is_rejected() -> None:
 def test_unknown_status_is_rejected() -> None:
     with pytest.raises(ValidationError):
         make_card(status="unknown")
+
+
+def test_frontend_aliases() -> None:
+    card = make_card(estReach=1234)
+
+    assert card.reason == card.rationale
+    assert card.scope == 1234
+    assert card.date == "на этой неделе"
+
+
+def test_date_alias_uses_created_at() -> None:
+    card = make_card(
+        createdAt=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    )
+
+    assert card.date == "10.12"
