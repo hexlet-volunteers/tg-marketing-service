@@ -1,9 +1,13 @@
 import pytest
+from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.parser.models import (
     AIInsight,
     ChannelModerator,
+    Post,
+    PostIdea,
     TelegramChannel,
 )
 from apps.users.models import User
@@ -216,3 +220,169 @@ def test_user_cannot_select_foreign_channel(
     )
 
     assert response.status_code == 404
+
+
+@override_settings(AI_ENABLED=False)
+def test_anonymous_user_cannot_refresh_ideas(client) -> None:
+    response = client.post(
+        reverse("author:ideas_refresh"),
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 302
+    assert response.url == reverse("users:login")
+
+
+@override_settings(AI_ENABLED=False)
+def test_outsider_cannot_refresh_ideas(client, outsider: User) -> None:
+    client.force_login(outsider)
+
+    response = client.post(
+        reverse("author:ideas_refresh"),
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 403
+
+
+@override_settings(AI_ENABLED=False)
+def test_user_cannot_refresh_foreign_channel(
+    client,
+    owner: User,
+    owner_assignment: ChannelModerator,
+    foreign_channel: TelegramChannel,
+) -> None:
+    client.force_login(owner)
+
+    response = client.post(
+        reverse("author:ideas_refresh"),
+        {"channel_id": foreign_channel.pk},
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 404
+
+
+@override_settings(AI_ENABLED=False)
+def test_owner_refreshes_ideas_and_redirects(
+    client,
+    owner: User,
+    owner_assignment: ChannelModerator,
+) -> None:
+    client.force_login(owner)
+    Post.objects.create(
+        channel=owner_assignment.channel,
+        telegram_message_id=1,
+        text="Пост про AI",
+        views=1000,
+        hashtags=["#ai"],
+        published_at=timezone.now(),
+    )
+
+    response = client.post(
+        reverse("author:ideas_refresh"),
+        {"channel_id": owner_assignment.channel_id},
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 302
+    assert response.url == (
+        f"{reverse('ai:ai_cabinet')}?channel_id={owner_assignment.channel_id}"
+    )
+    assert client.session["flash"] == {"success": "Идеи обновлены"}
+    assert PostIdea.objects.filter(
+        channel=owner_assignment.channel,
+        status=PostIdea.Status.NEW,
+    ).exists()
+
+
+@override_settings(AI_ENABLED=False)
+def test_moderator_refreshes_ideas(
+    client,
+    moderator: User,
+    moderator_assignment: ChannelModerator,
+) -> None:
+    client.force_login(moderator)
+    Post.objects.create(
+        channel=moderator_assignment.channel,
+        telegram_message_id=1,
+        text="Пост про AI",
+        views=500,
+        hashtags=["#ai"],
+        published_at=timezone.now(),
+    )
+
+    response = client.post(
+        reverse("author:ideas_refresh"),
+        {"channel_id": moderator_assignment.channel_id},
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 302
+    assert PostIdea.objects.filter(
+        channel=moderator_assignment.channel,
+        status=PostIdea.Status.NEW,
+    ).exists()
+
+
+def test_owner_receives_saved_post_ideas(
+    client,
+    owner: User,
+    owner_assignment: ChannelModerator,
+) -> None:
+    client.force_login(owner)
+    PostIdea.objects.create(
+        channel=owner_assignment.channel,
+        title="Идея из БД",
+        description="Описание",
+        rationale="Обоснование",
+        suggested_format="опрос",
+        est_reach=1234,
+        source_signal=PostIdea.SourceSignal.TREND,
+        status=PostIdea.Status.NEW,
+    )
+
+    response = client.get(
+        reverse("ai:ai_cabinet"),
+        {"channel_id": owner_assignment.channel_id},
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 200
+    ideas = response.json()["props"]["ideas"]
+    assert len(ideas) == 1
+    assert ideas[0]["title"] == "Идея из БД"
+    assert ideas[0]["description"] == "Описание"
+    assert ideas[0]["rationale"] == "Обоснование"
+    assert ideas[0]["format"] == "опрос"
+    assert ideas[0]["estReach"] == 1234
+    assert ideas[0]["reason"] == "Обоснование"
+    assert ideas[0]["scope"] == 1234
+    assert ideas[0]["date"]
+
+
+def test_owner_receives_fallback_ideas(
+    client,
+    owner: User,
+    owner_assignment: ChannelModerator,
+) -> None:
+    client.force_login(owner)
+    Post.objects.create(
+        channel=owner_assignment.channel,
+        telegram_message_id=1,
+        text="Пост про AI",
+        views=1000,
+        hashtags=["#ai"],
+        published_at=timezone.now(),
+    )
+
+    response = client.get(
+        reverse("ai:ai_cabinet"),
+        {"channel_id": owner_assignment.channel_id},
+        HTTP_X_INERTIA="true",
+    )
+
+    assert response.status_code == 200
+    ideas = response.json()["props"]["ideas"]
+    assert ideas
+    assert ideas[0]["sourceSignal"] == "trend"

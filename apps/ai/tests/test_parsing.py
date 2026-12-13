@@ -30,6 +30,7 @@ def fallback_ideas_dict():
             {
                 "title": "Эвристическая идея",
                 "description": "Собрана без AI",
+                "rationale": "Основано на трендах",
                 "format": "текстовый пост",
             }
         ]
@@ -38,7 +39,8 @@ def fallback_ideas_dict():
 
 # Валидный JSON-ответ LLM для темы "ideas"
 VALID_IDEAS_JSON = (
-    '{"ideas": [{"title": "t", "description": "d", "format": "опрос"}]}'
+    '{"ideas": [{"title": "t", "description": "d", '
+    '"rationale": "r", "format": "опрос"}]}'
 )
 
 
@@ -49,6 +51,7 @@ class ParseResponseTest(TestCase):
         self.assertIsInstance(result, IdeasResponse)
         self.assertEqual(result.ideas[0].title, "t")
         self.assertEqual(result.ideas[0].description, "d")
+        self.assertEqual(result.ideas[0].rationale, "r")
         self.assertEqual(result.ideas[0].format, "опрос")
 
     def test_json_wrapped_in_markdown_fence_is_normalized(self):
@@ -71,6 +74,15 @@ class ParseResponseTest(TestCase):
             parse_response("ideas", "это не json {{{")
 
         self.assertIn("невалидный JSON", str(ctx.exception))
+
+    def test_rationale_defaults_to_empty_string(self):
+        raw = (
+            '{"ideas": [{"title": "t", "description": "d", "format": "опрос"}]}'
+        )
+
+        result = parse_response("ideas", raw)
+
+        self.assertEqual(result.ideas[0].rationale, "")
 
     def test_json_missing_required_field_is_rejected(self):
         raw = '{"ideas": [{"title": "t"}]}'
