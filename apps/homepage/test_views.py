@@ -175,7 +175,7 @@ class IndexViewTest(TestCase):
             props["flash"], {"success": "Пользователь успешно зарегистрирован"}
         )
 
-        # Flash должен быть извлечён из сессии однократно
+        # Flash должен быть извлечён из сессии однократно.
         self.assertIsNone(self.client.session.get("flash"))
 
     def test_flash_survives_chain_of_redirects(self) -> None:
