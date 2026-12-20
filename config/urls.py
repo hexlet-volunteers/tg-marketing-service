@@ -49,6 +49,7 @@ urlpatterns = [
     path("compare/", CompareView.as_view(), name="compare"),
     path("post/", PostPageView.as_view(), name="post_page"),
     path("dashboard/", include("apps.homepage.urls")),
+    path("billing/", include("apps.billing.urls")),
     path("ai-cabinet/", include("apps.ai.urls")),
     path("auth/", include("apps.users.urls")),
     path("group/", include("apps.group_channels.urls")),
