@@ -229,3 +229,166 @@ class Subscription(models.Model):
                     )
                 }
             )
+
+
+class Payment(models.Model):
+    """Запись о списании за тариф.
+
+    Хранит только безопасные реквизиты карты (последние четыре цифры).
+    Полный номер карты и CVC не сохраняются.
+    """
+
+    class Status(models.TextChoices):
+        SUCCEEDED = "succeeded", "Успешен"
+        FAILED = "failed", "Отклонён"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="payments",
+        verbose_name="Пользователь",
+    )
+    subscription = models.ForeignKey(
+        Subscription,
+        on_delete=models.SET_NULL,
+        related_name="payments",
+        verbose_name="Подписка",
+        null=True,
+        blank=True,
+    )
+    plan = models.ForeignKey(
+        Plan,
+        on_delete=models.PROTECT,
+        related_name="payments",
+        verbose_name="Тариф",
+    )
+    billing_period = models.CharField(
+        max_length=10,
+        choices=Subscription.BillingPeriod.choices,
+        verbose_name="Период оплаты",
+    )
+    amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        verbose_name="Сумма",
+    )
+    currency = models.CharField(
+        max_length=3,
+        default="RUB",
+        verbose_name="Валюта",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.SUCCEEDED,
+        verbose_name="Статус",
+    )
+    provider = models.CharField(max_length=50, verbose_name="Платёжный шлюз")
+    transaction_id = models.CharField(
+        max_length=255,
+        unique=True,
+        verbose_name="ID транзакции",
+    )
+    card_last4 = models.CharField(
+        max_length=4,
+        verbose_name="Последние 4 цифры",
+    )
+    email = models.EmailField(verbose_name="Email для чека")
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Создан",
+    )
+    paid_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Оплачен",
+    )
+
+    class Meta:
+        verbose_name = "платёж"
+        verbose_name_plural = "платежи"
+        ordering = ("-created_at", "id")
+        indexes = (
+            models.Index(fields=("user", "-created_at")),
+            models.Index(fields=("status", "-created_at")),
+        )
+
+    def __str__(self) -> str:
+        return (
+            f"{self.user} — {self.plan.code} ({self.get_status_display()}), "
+            f"{self.amount} {self.currency}"
+        )
+
+
+class CheckoutIdempotency(models.Model):
+    """Результат идемпотентного запроса на оплату тарифа."""
+
+    class Status(models.TextChoices):
+        PROCESSING = "processing", "В обработке"
+        SUCCEEDED = "succeeded", "Успешен"
+        FAILED = "failed", "Ошибка"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="checkout_idempotency_records",
+        verbose_name="Пользователь",
+    )
+    key = models.CharField(
+        max_length=255,
+        verbose_name="Ключ идемпотентности",
+    )
+    request_hash = models.CharField(
+        max_length=64,
+        verbose_name="Хеш запроса",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PROCESSING,
+        verbose_name="Статус",
+    )
+    payment = models.OneToOneField(
+        Payment,
+        on_delete=models.SET_NULL,
+        related_name="idempotency_record",
+        null=True,
+        blank=True,
+        verbose_name="Платёж",
+    )
+    response = models.JSONField(
+        null=True,
+        blank=True,
+        verbose_name="Ответ",
+    )
+    response_status = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="HTTP-статус",
+    )
+    error_message = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="Сообщение об ошибке",
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="Создан",
+    )
+    updated_at = models.DateTimeField(
+        auto_now=True,
+        verbose_name="Обновлён",
+    )
+
+    class Meta:
+        verbose_name = "ключ идемпотентности"
+        verbose_name_plural = "ключи идемпотентности"
+        constraints = (
+            models.UniqueConstraint(
+                fields=("user", "key"),
+                name="billing_checkout_idempotency_user_key_uniq",
+            ),
+        )
+
+    def __str__(self) -> str:
+        return f"{self.user} — {self.key} ({self.get_status_display()})"
