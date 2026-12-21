@@ -4,6 +4,7 @@ from django.http import HttpRequest, HttpResponse
 from django.middleware.csrf import get_token
 from inertia.share import share
 
+from apps.billing.models import Plan, Subscription
 from apps.users.constants import UserRole
 
 
@@ -63,10 +64,41 @@ class SharedInertiaPropsMiddleware:
             "role": role,
         }
 
+    def _get_upgrade_banner(
+        self, request: HttpRequest
+    ) -> tuple[bool, str | None]:
+        """Флаг баннера «Перейти на Pro» и рекомендуемый тариф.
+
+        Баннер показываем авторизованному пользователю на тарифе Free
+        (или без подписки). Для Pro, Agency и гостей он выключен, а
+        рекомендуемый тариф равен None. Статус подписки не учитывается.
+
+        Триггер «близость к лимитам» не реализован: каналы и AI-запросы
+        считаются отдельными запросами к БД, а middleware работает на
+        каждый запрос. См. docs/inertia-shared-props.md.
+
+        Для авторизованного пользователя делается один лёгкий запрос:
+        берётся только код тарифа.
+        """
+        if not request.user.is_authenticated:
+            return False, None
+
+        current_code = (
+            Subscription.objects.filter(user_id=request.user.pk)
+            .values_list("plan__code", flat=True)
+            .first()
+        )
+        if current_code is None or current_code == Plan.Code.FREE:
+            return True, Plan.Code.PRO.value
+
+        return False, None
+
     def __call__(self, request: HttpRequest) -> HttpResponse:
         flash = request.session.pop("flash", None)
         if not isinstance(flash, dict) or not flash:
             flash = None
+
+        show_upgrade_banner, plan_code = self._get_upgrade_banner(request)
 
         share(
             request,
@@ -75,6 +107,8 @@ class SharedInertiaPropsMiddleware:
             is_admin=self._is_admin(request),
             csrfToken=get_token(request),
             flash=flash,
+            show_upgrade_banner=show_upgrade_banner,
+            plan_code=plan_code,
         )
         response = self.get_response(request)
 
