@@ -149,23 +149,32 @@ def fail_competitor_request(request_id: int, reason: str) -> None:
     )
 
 
+def _pending_competitor_request(
+    request_id: int, *, lock: bool = False
+) -> ModerationRequest | None:
+    pending = ModerationRequest.objects.filter(
+        pk=request_id, status="pending", channel_by__isnull=True
+    )
+    if lock:
+        pending = pending.select_for_update()
+    submission = pending.first()
+    if submission is not None and submission.competitor_source_id is None:
+        fail_competitor_request(request_id, "Канал автора удалён")
+        return None
+    return submission
+
+
 @shared_task(rate_limit="5/m")
 def parse_competitor(request_id: int) -> None:
     """Заполняет заявку после парсинга, оставляя публикацию модератору."""
-    pending = ModerationRequest.objects.filter(
-        pk=request_id,
-        status="pending",
-        channel_by__isnull=True,
-        competitor_source__isnull=False,
-    )
-    submission = pending.first()
+    submission = _pending_competitor_request(request_id)
     if submission is None:
         return
 
     try:
         data = asyncio.run(_fetch_competitor(submission.channel_identifier))
         with transaction.atomic():
-            current = pending.select_for_update().first()
+            current = _pending_competitor_request(request_id, lock=True)
             if current is None:
                 return
 

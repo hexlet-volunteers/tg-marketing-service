@@ -1,6 +1,8 @@
 import logging
 from functools import partial
+from typing import cast
 
+from celery import Task
 from django.conf import settings
 from django.db import transaction
 from django.http import HttpRequest
@@ -24,7 +26,8 @@ class ParserUnavailableError(Exception):
 
 def _enqueue(request_id: int) -> None:
     try:
-        parse_competitor.delay(request_id)
+        task = cast("Task[[int], None]", parse_competitor)
+        task.delay(request_id)
     except Exception as exc:
         log.exception("Не удалось поставить заявку %s в очередь", request_id)
         fail_competitor_request(request_id, "Очередь парсера недоступна")

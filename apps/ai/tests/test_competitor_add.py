@@ -532,6 +532,24 @@ def test_pending_competitor_respects_parser_limits(
     assert ModerationRequest.objects.count() == 1
 
 
+def test_deleted_source_closes_queued_request(
+    client, author, source_channel, parser_queue
+) -> None:
+    client.force_login(author)
+    response = submit_username(client, source_channel)
+    request_id = response.json()["request_id"]
+    source_channel.delete()
+
+    with patch("apps.parser.tasks._fetch_competitor") as fetch:
+        parse_competitor.run(request_id)
+        fetch.assert_not_called()
+
+    submission = ModerationRequest.objects.get(pk=request_id)
+    assert submission.status == "rejected"
+    assert submission.resolved_at is not None
+    assert not CompetitorEntry.objects.exists()
+
+
 def test_failed_parse_does_not_leave_pending_request(
     client, author, source_channel, parser_queue
 ) -> None:
