@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Dict, List, Literal
 
 from pydantic import BaseModel, Field
@@ -13,10 +14,13 @@ class IdeaDTO(BaseModel):
 
 
 class InsightDTO(BaseModel):
-    """Инсайт недели; иконка/цвет выводятся на фронтенде по type."""
+    """Еженедельный инсайт выбранного канала."""
 
+    id: int
     type: Literal["recommendation", "trend", "warning", "positive"]
     text: str
+    created_at: datetime
+    is_read: bool = False
 
 
 class CompetitorDTO(BaseModel):
