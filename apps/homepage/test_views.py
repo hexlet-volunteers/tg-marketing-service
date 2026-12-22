@@ -156,6 +156,44 @@ class IndexViewTest(TestCase):
         self.assertEqual(props["auth"]["role"], "channel_moderator")
         self.assertFalse(props["is_admin"])
 
+    def test_free_user_gets_upgrade_banner(self) -> None:
+        user = User.objects.create_user(
+            username="free_user",
+            email="free@example.com",
+            password="secret123",
+            role="user",
+        )
+        self.client.force_login(user)
+
+        props = self._get_inertia_props("homepage:dashboard")
+
+        self.assertTrue(props["show_upgrade_banner"])
+        self.assertEqual(props["plan_code"], Plan.Code.PRO)
+
+    def test_paid_users_do_not_get_upgrade_banner(self) -> None:
+        for code in (Plan.Code.PRO, Plan.Code.AGENCY):
+            with self.subTest(plan=code):
+                name = code.value.lower()
+                user = User.objects.create_user(
+                    username=f"{name}_user",
+                    email=f"{name}@example.com",
+                    password="secret123",
+                    role="user",
+                )
+            subscription = Subscription.objects.get(user=user)
+            subscription.plan = Plan.objects.get(code=code)
+            subscription.save()
+            self.client.force_login(user)
+            props = self._get_inertia_props("homepage:dashboard")
+            self.assertFalse(props["show_upgrade_banner"])
+            self.assertIsNone(props["plan_code"])
+
+    def test_guest_does_not_get_upgrade_banner(self) -> None:
+        # URL и способ запроса возьми из соседнего теста для гостя
+        props = self._get_inertia_props()
+        self.assertFalse(props["show_upgrade_banner"])
+        self.assertIsNone(props["plan_code"])
+
     def test_flash_message_persists_after_redirect(self) -> None:
         session = self.client.session
         session["flash"] = {"success": "Пользователь успешно зарегистрирован"}
