@@ -89,3 +89,7 @@ class GetPromptTest(TestCase):
         template = get_prompt("ideas")
 
         self.assertEqual(template.version, "v1")
+
+    def test_ask_latest_is_v2_and_v1_stays_available(self):
+        self.assertEqual(get_prompt("ask").version, "v2")
+        self.assertEqual(get_prompt("ask", version="v1").version, "v1")
