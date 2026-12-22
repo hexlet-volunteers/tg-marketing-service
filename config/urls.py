@@ -50,6 +50,7 @@ urlpatterns = [
     path("post/", PostPageView.as_view(), name="post_page"),
     path("dashboard/", include("apps.homepage.urls")),
     path("ai-cabinet/", include("apps.ai.urls")),
+    path("author/competitors/", include("apps.ai.competitor_urls")),
     path("auth/", include("apps.users.urls")),
     path("group/", include("apps.group_channels.urls")),
     path("blog/", include("apps.blog.urls")),
