@@ -89,3 +89,18 @@ def add_existing_competitor(
         channel=competitor,
         defaults={"is_primary": False},
     )
+
+
+def remove_competitor(user: User, channel_id: int, competitor_id: int) -> bool:
+    """Отвязывает конкурента только из доступного автору личного набора."""
+    if channel_id == competitor_id:
+        return False
+
+    deleted, _ = CompetitorEntry.objects.filter(
+        set__owner=user,
+        set__source_channel_id=channel_id,
+        set__source_channel__moderators__user=user,
+        channel_id=competitor_id,
+        is_primary=False,
+    ).delete()
+    return deleted > 0

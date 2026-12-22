@@ -4,14 +4,17 @@ from typing import Any, cast
 from django.http import HttpRequest, JsonResponse
 from django.views import View
 
-from apps.ai.competitor_forms import CompetitorAddForm
+from apps.ai.competitor_forms import CompetitorAddForm, CompetitorRemoveForm
 from apps.ai.services.competitor_requests import (
     CompetitorLimitError,
     ParserUnavailableError,
     submit_competitor,
 )
 from apps.parser.models import TelegramChannel
-from apps.parser.services.competitors import add_existing_competitor
+from apps.parser.services.competitors import (
+    add_existing_competitor,
+    remove_competitor,
+)
 from apps.parser.views import ChannelLookupView, is_channel_in_cooldown
 from apps.users.models import User
 from config.mixins import UserAuthenticationCheckMixin
@@ -128,4 +131,34 @@ class CompetitorAddView(UserAuthenticationCheckMixin, View):
                 "competitor_id": entry.channel_id,
             },
             status=201 if created else 200,
+        )
+
+
+class CompetitorRemoveView(UserAuthenticationCheckMixin, View):
+    """Отвязка конкурента от выбранного канала автора."""
+
+    def post(
+        self, request: HttpRequest, *args: Any, **kwargs: Any
+    ) -> JsonResponse:
+        data = _post_data(request)
+        if data is None:
+            return JsonResponse({"error": "Некорректный JSON"}, status=400)
+
+        form = CompetitorRemoveForm(data)
+        if not form.is_valid():
+            return JsonResponse(
+                {"errors": form.errors.get_json_data()},
+                status=400,
+            )
+
+        competitor_id = form.cleaned_data["competitor_id"]
+        if not remove_competitor(
+            cast(User, request.user),
+            form.cleaned_data["channel_id"],
+            competitor_id,
+        ):
+            return JsonResponse({"error": "Конкурент не найден"}, status=404)
+
+        return JsonResponse(
+            {"status": "removed", "competitor_id": competitor_id}
         )
