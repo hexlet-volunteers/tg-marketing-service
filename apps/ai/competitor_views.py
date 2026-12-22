@@ -1,7 +1,12 @@
+import json
 from typing import Any, cast
 
 from django.http import HttpRequest, JsonResponse
+from django.views import View
 
+from apps.ai.competitor_forms import CompetitorAddForm
+from apps.parser.models import TelegramChannel
+from apps.parser.services.competitors import add_existing_competitor
 from apps.parser.views import ChannelLookupView
 from apps.users.models import User
 from config.mixins import UserAuthenticationCheckMixin
@@ -21,3 +26,72 @@ class CompetitorSearchView(UserAuthenticationCheckMixin, ChannelLookupView):
             )
 
         return super().get(request, *args, **kwargs)
+
+
+def _post_data(request: HttpRequest) -> dict[str, Any] | None:
+    if request.content_type == "application/json":
+        try:
+            data = json.loads(request.body)
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    return request.POST.dict()
+
+
+def _get_source_channel(user: User, channel_id: int) -> TelegramChannel | None:
+    assignment = (
+        user.moderated_channels.select_related("channel")
+        .filter(channel_id=channel_id)
+        .first()
+    )
+    return assignment.channel if assignment is not None else None
+
+
+class CompetitorAddView(UserAuthenticationCheckMixin, View):
+    """Добавление канала в набор конкурентов автора."""
+
+    def post(
+        self, request: HttpRequest, *args: Any, **kwargs: Any
+    ) -> JsonResponse:
+        data = _post_data(request)
+        if data is None:
+            return JsonResponse({"error": "Некорректный JSON"}, status=400)
+
+        form = CompetitorAddForm(data)
+        if not form.is_valid():
+            return JsonResponse(
+                {"errors": form.errors.get_json_data()},
+                status=400,
+            )
+
+        user = cast(User, request.user)
+        source_channel = _get_source_channel(
+            user, form.cleaned_data["channel_id"]
+        )
+        if source_channel is None:
+            return JsonResponse({"error": "Канал не найден"}, status=404)
+
+        competitor = TelegramChannel.objects.filter(
+            pk=form.cleaned_data["competitor_id"], is_public=True
+        ).first()
+        if competitor is None:
+            return JsonResponse({"error": "Канал не найден"}, status=404)
+        if source_channel.pk == competitor.pk:
+            return JsonResponse(
+                {"error": "Нельзя добавить свой канал в конкуренты"},
+                status=400,
+            )
+
+        entry, created = add_existing_competitor(
+            user, source_channel, competitor
+        )
+        return JsonResponse(
+            {
+                "status": "added",
+                "entry_id": entry.pk,
+                "set_id": entry.set_id,
+                "competitor_id": entry.channel_id,
+            },
+            status=201 if created else 200,
+        )

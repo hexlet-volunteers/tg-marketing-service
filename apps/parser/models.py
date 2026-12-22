@@ -214,6 +214,14 @@ class CompetitorSet(models.Model):
         related_name="competitor_sets",
         verbose_name="Владелец",
     )
+    source_channel = models.ForeignKey(
+        TelegramChannel,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="source_competitor_sets",
+        verbose_name="Канал автора",
+    )
     name = models.CharField(
         max_length=255,
         verbose_name="Название набора",
@@ -226,6 +234,12 @@ class CompetitorSet(models.Model):
     class Meta:
         verbose_name = "Набор конкурентов"
         verbose_name_plural = "Наборы конкурентов"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "source_channel"],
+                name="unique_owner_source_competitor_set",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.name
