@@ -31,6 +31,16 @@ class CompetitorDTO(BaseModel):
     delta: float
 
 
+class CompetitorMetricsDTO(CompetitorDTO):
+    """Метрики конкурента для списка и сравнения каналов."""
+
+    competitor_id: int
+    subscribers: int
+    avgReach: float
+    growth30d: float
+    reachPerSub: float
+
+
 class ChannelContextDTO(BaseModel):
     """Выбранный канал в кабинете автора."""
 

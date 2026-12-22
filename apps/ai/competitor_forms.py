@@ -5,8 +5,11 @@ from django import forms
 from apps.parser.utils import normalize_channel_username
 
 
-class CompetitorAddForm(forms.Form):
+class CompetitorChannelForm(forms.Form):
     channel_id = forms.IntegerField(min_value=1, max_value=2**63 - 1)
+
+
+class CompetitorAddForm(CompetitorChannelForm):
     competitor_id = forms.IntegerField(
         min_value=1, max_value=2**63 - 1, required=False
     )
@@ -35,6 +38,5 @@ class CompetitorAddForm(forms.Form):
         return data
 
 
-class CompetitorRemoveForm(forms.Form):
-    channel_id = forms.IntegerField(min_value=1, max_value=2**63 - 1)
+class CompetitorRemoveForm(CompetitorChannelForm):
     competitor_id = forms.IntegerField(min_value=1, max_value=2**63 - 1)

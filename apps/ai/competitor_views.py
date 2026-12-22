@@ -4,7 +4,12 @@ from typing import Any, cast
 from django.http import HttpRequest, JsonResponse
 from django.views import View
 
-from apps.ai.competitor_forms import CompetitorAddForm, CompetitorRemoveForm
+from apps.ai.competitor_forms import (
+    CompetitorAddForm,
+    CompetitorChannelForm,
+    CompetitorRemoveForm,
+)
+from apps.ai.services.competitor_metrics import get_competitor_metrics
 from apps.ai.services.competitor_requests import (
     CompetitorLimitError,
     ParserUnavailableError,
@@ -54,6 +59,35 @@ def _get_source_channel(user: User, channel_id: int) -> TelegramChannel | None:
         .first()
     )
     return assignment.channel if assignment is not None else None
+
+
+class CompetitorListView(UserAuthenticationCheckMixin, View):
+    """Сравнительные метрики конкурентов выбранного канала автора."""
+
+    def get(
+        self, request: HttpRequest, *args: Any, **kwargs: Any
+    ) -> JsonResponse:
+        form = CompetitorChannelForm(request.GET)
+        if not form.is_valid():
+            return JsonResponse(
+                {"errors": form.errors.get_json_data()},
+                status=400,
+            )
+
+        user = cast(User, request.user)
+        source = _get_source_channel(user, form.cleaned_data["channel_id"])
+        if source is None:
+            return JsonResponse({"error": "Канал не найден"}, status=404)
+
+        competitors = get_competitor_metrics(user, source)
+        return JsonResponse(
+            {
+                "channel_id": source.pk,
+                "competitors": [
+                    item.model_dump(mode="json") for item in competitors
+                ],
+            }
+        )
 
 
 class CompetitorAddView(UserAuthenticationCheckMixin, View):
