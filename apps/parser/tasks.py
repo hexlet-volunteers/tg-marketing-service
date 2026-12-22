@@ -3,11 +3,12 @@ import logging
 
 from asgiref.sync import sync_to_async
 from celery import chord, group, shared_task
-from django.db import DatabaseError, IntegrityError
+from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 
+from apps.admin.moderation.models import ModerationRequest
 from apps.parser.models import ChannelStats, Post, TelegramChannel
 from apps.parser.parser import tg_parser
 from apps.parser.services.analysis import PostAnalysisService
@@ -128,6 +129,58 @@ def save_channel_stats(
         f"Stats for channel {channel.title} saved: "
         f"participants={current_count}, growth={daily_growth}"
     )
+
+
+async def _fetch_competitor(username: str) -> ParsedChannelData:
+    api_id, api_hash, session = get_telegram_credentials(require_session=True)
+    client = TelegramClient(StringSession(session), api_id, api_hash)
+    try:
+        await client.connect()
+        return normalize_channel_data(await tg_parser(username, client))
+    finally:
+        await client.disconnect()
+
+
+def fail_competitor_request(request_id: int, reason: str) -> None:
+    ModerationRequest.objects.filter(
+        pk=request_id, status="pending", channel_by__isnull=True
+    ).update(
+        status="rejected", reject_reason=reason, resolved_at=timezone.now()
+    )
+
+
+@shared_task(rate_limit="5/m")
+def parse_competitor(request_id: int) -> None:
+    """Заполняет заявку после парсинга, оставляя публикацию модератору."""
+    pending = ModerationRequest.objects.filter(
+        pk=request_id,
+        status="pending",
+        channel_by__isnull=True,
+        competitor_source__isnull=False,
+    )
+    submission = pending.first()
+    if submission is None:
+        return
+
+    try:
+        data = asyncio.run(_fetch_competitor(submission.channel_identifier))
+        with transaction.atomic():
+            current = pending.select_for_update().first()
+            if current is None:
+                return
+
+            # BaseParser уже создал непубличную запись при парсинге.
+            channel = TelegramChannel.objects.select_for_update().get(
+                channel_id=data["channel_id"]
+            )
+            save_channel_data(channel, data)
+            save_channel_stats(channel, data)
+            current.channel_by = channel
+            current.save(update_fields=["channel_by"])
+    except Exception:
+        log.exception("Ошибка парсинга конкурента по заявке %s", request_id)
+        fail_competitor_request(request_id, "Не удалось получить данные канала")
+        raise
 
 
 @shared_task

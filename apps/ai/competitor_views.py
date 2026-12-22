@@ -5,9 +5,14 @@ from django.http import HttpRequest, JsonResponse
 from django.views import View
 
 from apps.ai.competitor_forms import CompetitorAddForm
+from apps.ai.services.competitor_requests import (
+    CompetitorLimitError,
+    ParserUnavailableError,
+    submit_competitor,
+)
 from apps.parser.models import TelegramChannel
 from apps.parser.services.competitors import add_existing_competitor
-from apps.parser.views import ChannelLookupView
+from apps.parser.views import ChannelLookupView, is_channel_in_cooldown
 from apps.users.models import User
 from config.mixins import UserAuthenticationCheckMixin
 
@@ -72,15 +77,44 @@ class CompetitorAddView(UserAuthenticationCheckMixin, View):
         if source_channel is None:
             return JsonResponse({"error": "Канал не найден"}, status=404)
 
-        competitor = TelegramChannel.objects.filter(
-            pk=form.cleaned_data["competitor_id"], is_public=True
-        ).first()
-        if competitor is None:
-            return JsonResponse({"error": "Канал не найден"}, status=404)
-        if source_channel.pk == competitor.pk:
+        username = form.cleaned_data["channel_identifier"]
+        if username:
+            competitor = (
+                TelegramChannel.objects.filter(username__iexact=username)
+                .order_by("-is_public", "pk")
+                .first()
+            )
+        else:
+            competitor = TelegramChannel.objects.filter(
+                pk=form.cleaned_data["competitor_id"], is_public=True
+            ).first()
+            if competitor is None:
+                return JsonResponse({"error": "Канал не найден"}, status=404)
+
+        if source_channel == competitor:
             return JsonResponse(
                 {"error": "Нельзя добавить свой канал в конкуренты"},
                 status=400,
+            )
+
+        if competitor is None or not competitor.is_public:
+            cached = (
+                competitor
+                if competitor is not None and is_channel_in_cooldown(competitor)
+                else None
+            )
+            try:
+                submission = submit_competitor(
+                    request, user, source_channel, username, cached
+                )
+            except CompetitorLimitError as exc:
+                return JsonResponse({"error": str(exc)}, status=429)
+            except ParserUnavailableError:
+                return JsonResponse(
+                    {"error": "Очередь парсера недоступна"}, status=503
+                )
+            return JsonResponse(
+                {"status": "pending", "request_id": submission.pk}, status=202
             )
 
         entry, created = add_existing_competitor(

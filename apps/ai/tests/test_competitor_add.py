@@ -1,14 +1,26 @@
+from unittest.mock import patch
+
 import pytest
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.test import Client
 from django.urls import reverse
 
+from apps.admin.moderation.models import ModerationRequest
+from apps.admin.moderation.services.moderation import (
+    ModerationError,
+    ModerationService,
+)
+from apps.ai.services.competitor_requests import submit_competitor
 from apps.parser.models import (
     ChannelModerator,
+    ChannelStats,
     CompetitorEntry,
     CompetitorSet,
     TelegramChannel,
 )
+from apps.parser.tasks import parse_competitor
+from apps.parser.types import normalize_channel_data
 from apps.users.models import User
 
 pytestmark = pytest.mark.django_db
@@ -318,3 +330,254 @@ def test_deleting_source_channel_removes_its_set(
     assert not CompetitorSet.objects.filter(pk=set_id).exists()
     assert not CompetitorEntry.objects.filter(set_id=set_id).exists()
     assert TelegramChannel.objects.filter(pk=competitor.pk).exists()
+
+
+@pytest.fixture
+def parser_queue(settings):
+    settings.CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "competitor-tests",
+        }
+    }
+    settings.PARSER_COOLDOWN_HOURS = 24
+    settings.PARSER_RATE_LIMIT = "5/hour"
+    settings.PARSER_MAX_PENDING_REQUESTS = 10
+    cache.clear()
+    with patch.object(parse_competitor, "delay") as delay:
+        yield delay
+    cache.clear()
+
+
+def submit_username(client, source, username="@New_Channel"):
+    return client.post(
+        add_url(),
+        {"channel_id": source.pk, "channel_identifier": username},
+        content_type="application/json",
+    )
+
+
+def test_new_competitor_requires_parse_and_approval(
+    client,
+    author,
+    source_channel,
+    outsider,
+    parser_queue,
+    django_capture_on_commit_callbacks,
+) -> None:
+    client.force_login(author)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = submit_username(client, source_channel)
+        parser_queue.assert_not_called()
+
+    submission = ModerationRequest.objects.get(submitted_by=author)
+    assert response.status_code == 202
+    assert response.json() == {"status": "pending", "request_id": submission.pk}
+    assert submission.channel_identifier == "new_channel"
+    assert submission.competitor_source == source_channel
+    assert submission.channel_by is None
+    parser_queue.assert_called_once_with(submission.pk)
+    assert not CompetitorEntry.objects.exists()
+    with pytest.raises(ModerationError):
+        ModerationService.approve(
+            submission.pk, outsider, category="Новости", is_verified=False
+        )
+
+    # BaseParser сохраняет канал при загрузке метаданных из Telegram.
+    parsed = TelegramChannel.objects.create(
+        channel_id=320004, title="News", username="new_channel", is_public=False
+    )
+    data = normalize_channel_data(
+        {
+            "channel_id": parsed.channel_id,
+            "title": parsed.title,
+            "username": parsed.username,
+            "participants_count": 123,
+        }
+    )
+    with patch(
+        "apps.parser.tasks._fetch_competitor", return_value=data
+    ) as fetch:
+        parse_competitor.run(submission.pk)
+        parse_competitor.run(submission.pk)
+        fetch.assert_awaited_once_with("new_channel")
+
+    submission.refresh_from_db()
+    assert submission.status == "pending"
+    assert submission.channel_by == parsed
+    assert not submission.channel_by.is_public
+    assert parsed.channelstats_set.get().participants_count == 123
+    assert not CompetitorEntry.objects.exists()
+
+    ModerationService.approve(
+        submission.pk, outsider, category="Новости", is_verified=False
+    )
+    parsed.refresh_from_db()
+    assert parsed.is_public
+    entry = CompetitorEntry.objects.get(channel=parsed)
+    assert not entry.is_primary
+    assert entry.set.owner == author
+    assert entry.set.source_channel == source_channel
+
+
+def test_repeated_submission_reuses_pending_request(
+    client,
+    author,
+    source_channel,
+    parser_queue,
+    django_capture_on_commit_callbacks,
+) -> None:
+    client.force_login(author)
+    with django_capture_on_commit_callbacks(execute=True):
+        first = submit_username(client, source_channel)
+        second = submit_username(
+            client, source_channel, "https://t.me/new_channel"
+        )
+
+    assert first.status_code == second.status_code == 202
+    assert first.json() == second.json()
+    assert ModerationRequest.objects.count() == 1
+    parser_queue.assert_called_once_with(first.json()["request_id"])
+
+
+def test_public_username_attaches_without_parsing(
+    client, author, source_channel, competitor, parser_queue
+) -> None:
+    client.force_login(author)
+    response = submit_username(client, source_channel, "@COMPETITOR")
+
+    assert response.status_code == 201
+    assert response.json()["competitor_id"] == competitor.pk
+    assert not ModerationRequest.objects.exists()
+    parser_queue.assert_not_called()
+
+
+@pytest.mark.parametrize("outcome", ["reject", "revoke"])
+def test_cached_private_channel_still_requires_approval_and_access(
+    client,
+    author,
+    source_channel,
+    competitor,
+    outsider,
+    parser_queue,
+    django_capture_on_commit_callbacks,
+    outcome,
+) -> None:
+    competitor.is_public = False
+    competitor.save(update_fields=["is_public"])
+    ChannelStats.objects.create(channel=competitor, participants_count=10)
+    client.force_login(author)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = submit_username(client, source_channel, "t.me/competitor")
+
+    assert response.status_code == 202
+    submission = ModerationRequest.objects.get(channel_by=competitor)
+    assert submission.status == "pending"
+    parser_queue.assert_not_called()
+    assert not CompetitorEntry.objects.exists()
+
+    if outcome == "reject":
+        ModerationService.reject(submission.pk, outsider, reason="Отказ")
+    else:
+        author.moderated_channels.all().delete()
+        ModerationService.approve(
+            submission.pk, outsider, category="Новости", is_verified=False
+        )
+    assert not CompetitorEntry.objects.exists()
+
+
+def test_unknown_competitor_for_foreign_source_is_denied(
+    client, outsider, source_channel, parser_queue
+) -> None:
+    client.force_login(outsider)
+    response = submit_username(client, source_channel)
+
+    assert response.status_code == 404
+    assert not ModerationRequest.objects.exists()
+    parser_queue.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"channel_identifier": "https://example.com/news"},
+        {"channel_identifier": "@example", "competitor_id": 1},
+    ],
+)
+def test_invalid_competitor_identifier(client, author, source_channel, extra):
+    client.force_login(author)
+    response = client.post(
+        add_url(), {"channel_id": source_channel.pk, **extra}
+    )
+
+    assert response.status_code == 400
+    assert not ModerationRequest.objects.exists()
+
+
+@pytest.mark.parametrize("limit", ["rate", "pending"])
+def test_pending_competitor_respects_parser_limits(
+    client, author, source_channel, parser_queue, settings, limit
+) -> None:
+    client.force_login(author)
+    if limit == "rate":
+        settings.PARSER_RATE_LIMIT = "1/hour"
+    else:
+        settings.PARSER_MAX_PENDING_REQUESTS = 1
+
+    first = submit_username(client, source_channel)
+    second = submit_username(client, source_channel, "@another_channel")
+
+    assert first.status_code == 202
+    assert second.status_code == 429
+    assert ModerationRequest.objects.count() == 1
+
+
+def test_failed_parse_does_not_leave_pending_request(
+    client, author, source_channel, parser_queue
+) -> None:
+    client.force_login(author)
+    response = submit_username(client, source_channel)
+    request_id = response.json()["request_id"]
+    with patch("apps.parser.tasks._fetch_competitor", side_effect=ValueError):
+        with pytest.raises(ValueError):
+            parse_competitor.run(request_id)
+
+    assert ModerationRequest.objects.get(pk=request_id).status == "rejected"
+    assert not CompetitorEntry.objects.exists()
+
+
+def test_broker_failure_allows_resubmission(
+    client,
+    author,
+    source_channel,
+    parser_queue,
+    django_capture_on_commit_callbacks,
+) -> None:
+    # Выполняем on_commit после выхода из atomic, пока view ещё может
+    # перехватить ошибку очереди и вернуть 503.
+    def submit_with_commit(*args, **kwargs):
+        with django_capture_on_commit_callbacks(execute=True):
+            return submit_competitor(*args, **kwargs)
+
+    client.force_login(author)
+    parser_queue.side_effect = ConnectionError
+    with patch(
+        "apps.ai.competitor_views.submit_competitor", submit_with_commit
+    ):
+        response = submit_username(client, source_channel)
+
+    assert response.status_code == 503
+    failed = ModerationRequest.objects.get(submitted_by=author)
+    assert failed.status == "rejected"
+    assert not CompetitorEntry.objects.exists()
+    parser_queue.assert_called_once_with(failed.pk)
+
+    parser_queue.reset_mock()
+    parser_queue.side_effect = None
+    with django_capture_on_commit_callbacks(execute=True):
+        retry = submit_username(client, source_channel)
+
+    assert retry.status_code == 202
+    pending = ModerationRequest.objects.get(status="pending")
+    assert pending.pk != failed.pk
+    parser_queue.assert_called_once_with(pending.pk)
