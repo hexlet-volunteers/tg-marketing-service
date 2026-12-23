@@ -34,8 +34,8 @@ class ChannelContextDTO(BaseModel):
 class AICabinetDTO(BaseModel):
     """Props страницы 'AICabinet' (/ai-cabinet/).
 
-    Инсайты берутся из AIInsight, остальные поля — из мок-реестра
-    mocks/ai.py, пока нет соответствующих данных в БД.
+    Инсайты берутся из AIInsight, идеи — из PostIdea или fallback.
+    Конкуренты и тепловая карта пока берутся из мок-реестра.
     """
 
     channel: ChannelContextDTO

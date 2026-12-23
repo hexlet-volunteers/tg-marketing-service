@@ -329,6 +329,123 @@ def test_moderator_refreshes_ideas(
     ).exists()
 
 
+@pytest.fixture
+def two_assigned_channels(
+    owner_assignment: ChannelModerator,
+    foreign_channel: TelegramChannel,
+) -> tuple[PostIdea, PostIdea]:
+    ChannelModerator.objects.create(
+        user=owner_assignment.user, channel=foreign_channel
+    )
+    old_ideas = []
+    for channel in (owner_assignment.channel, foreign_channel):
+        Post.objects.create(
+            channel=channel,
+            telegram_message_id=1,
+            text=f"Пост {channel.title}",
+            views=1000,
+            published_at=timezone.now(),
+        )
+        old_ideas.append(
+            PostIdea.objects.create(
+                channel=channel,
+                title=f"Старая идея {channel.title}",
+                description="Описание",
+                rationale="Обоснование",
+                suggested_format="опрос",
+            )
+        )
+    return old_ideas[0], old_ideas[1]
+
+
+@pytest.mark.parametrize("transport", ["form", "query", "query_json"])
+@override_settings(AI_ENABLED=False)
+def test_refresh_targets_second_assigned_channel(
+    client, owner: User, two_assigned_channels, transport: str
+) -> None:
+    client.force_login(owner)
+    first, second = two_assigned_channels
+    url = reverse("author:ideas_refresh")
+    if transport == "query":
+        response = client.post(
+            f"{url}?channel_id={second.channel_id}", HTTP_X_INERTIA="true"
+        )
+    elif transport == "query_json":
+        response = client.post(
+            f"{url}?channel_id={second.channel_id}",
+            {},
+            content_type="application/json",
+            HTTP_X_INERTIA="true",
+        )
+    else:
+        response = client.post(
+            url, {"channel_id": second.channel_id}, HTTP_X_INERTIA="true"
+        )
+
+    assert response.status_code == 302
+    assert (
+        response.url
+        == f"{reverse('ai:ai_cabinet')}?channel_id={second.channel_id}"
+    )
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert first.status == PostIdea.Status.NEW
+    assert second.status == PostIdea.Status.ARCHIVED
+    assert PostIdea.objects.filter(channel_id=first.channel_id).count() == 1
+    new_ideas = PostIdea.objects.filter(
+        channel_id=second.channel_id, status=PostIdea.Status.NEW
+    )
+    assert new_ideas.exists()
+
+    page = client.get(response.url, HTTP_X_INERTIA="true")
+    assert page.status_code == 200
+    props = page.json()["props"]
+    assert props["channel"]["id"] == second.channel_id
+    assert {idea["id"] for idea in props["ideas"]} == set(
+        new_ideas.values_list("pk", flat=True)
+    )
+
+
+@pytest.mark.parametrize(
+    "transport", ["missing", "json", "empty", "conflict", "duplicate"]
+)
+@override_settings(AI_ENABLED=False)
+def test_refresh_rejects_missing_or_ambiguous_channel(
+    client, owner: User, two_assigned_channels, transport: str
+) -> None:
+    client.force_login(owner)
+    first, second = two_assigned_channels
+    url = reverse("author:ideas_refresh")
+    if transport == "json":
+        response = client.post(
+            url,
+            {"channel_id": second.channel_id},
+            content_type="application/json",
+        )
+    elif transport == "empty":
+        response = client.post(url, {"channel_id": ""})
+    elif transport == "conflict":
+        response = client.post(
+            f"{url}?channel_id={first.channel_id}",
+            {"channel_id": second.channel_id},
+        )
+    elif transport == "duplicate":
+        response = client.post(
+            f"{url}?channel_id={first.channel_id}&channel_id={second.channel_id}"
+        )
+    else:
+        response = client.post(url)
+
+    assert response.status_code == 400
+    assert (
+        PostIdea.objects.filter(
+            pk__in=[first.pk, second.pk], status=PostIdea.Status.NEW
+        ).count()
+        == 2
+    )
+    assert PostIdea.objects.count() == 2
+
+
 def test_owner_receives_saved_post_ideas(
     client,
     owner: User,

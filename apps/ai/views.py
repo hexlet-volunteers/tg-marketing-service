@@ -5,6 +5,7 @@ from django.http import (
     Http404,
     HttpRequest,
     HttpResponse,
+    HttpResponseBadRequest,
     JsonResponse,
 )
 from django.shortcuts import get_object_or_404, redirect
@@ -76,10 +77,20 @@ class IdeasRefreshView(UserAuthenticationCheckMixin, View):
         **kwargs: Any,
     ) -> HttpResponse:
         user = cast(User, request.user)
-        channel_id = request.POST.get("channel_id") or request.GET.get(
-            "channel_id"
+        # Refresh mutates data: unlike the cabinet GET, it must never
+        # silently choose the first assigned channel.
+        channel_ids = set(
+            request.GET.getlist("channel_id")
+            + request.POST.getlist("channel_id")
         )
-        assignment = _resolve_assignment(user, channel_id)
+        if len(channel_ids) != 1 or "" in channel_ids:
+            if not user.moderated_channels.exists():
+                raise PermissionDenied(
+                    "Кабинет доступен только владельцам и модераторам каналов"
+                )
+            return HttpResponseBadRequest("Укажите один channel_id")
+
+        assignment = _resolve_assignment(user, channel_ids.pop())
 
         IdeaService(channel=assignment.channel).refresh()
 

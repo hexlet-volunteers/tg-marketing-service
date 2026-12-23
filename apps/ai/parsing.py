@@ -2,7 +2,7 @@ import json
 import logging
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from apps.ai.client import generate
 from apps.ai.exceptions import AIUnavailable
@@ -12,10 +12,10 @@ log = logging.getLogger(__name__)
 
 
 class IdeaItem(BaseModel):
-    title: str
-    description: str
+    title: str = Field(max_length=255)
+    description: str = Field(max_length=255)
     rationale: str = ""
-    format: str
+    format: str = Field(max_length=100)
 
 
 class IdeasResponse(BaseModel):

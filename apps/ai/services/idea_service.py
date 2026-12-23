@@ -130,7 +130,7 @@ class IdeaService:
             rationale = f"Основная тема канала — {tag}"
 
         return IdeaCardDTO(
-            title=f"Подборка по теме {tag}",
+            title=f"Подборка по теме {tag}"[:255],
             description=description,
             rationale=rationale,
             format="подборка",

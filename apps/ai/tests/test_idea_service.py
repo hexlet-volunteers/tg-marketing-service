@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -182,6 +183,62 @@ def test_ai_response_is_limited(mock_generate) -> None:
     cards = IdeaService(channel).build()
 
     assert len(cards) == IDEAS_LIMIT
+
+
+@pytest.mark.parametrize(
+    ("field", "limit"),
+    [("title", 255), ("description", 255), ("format", 100)],
+)
+@pytest.mark.parametrize("overflow", [False, True])
+@override_settings(AI_ENABLED=True, AI_API_KEY="test-key")
+@patch("apps.ai.parsing.generate")
+def test_refresh_validates_ai_lengths_before_saving(
+    mock_generate, field: str, limit: int, overflow: bool
+) -> None:
+    channel = make_channel()
+    make_post(channel, 1, "Пост про AI", views=900, hashtags=["#ai"])
+    old = make_idea(channel, "Старая идея")
+    idea = {"title": "AI идея", "description": "Описание", "format": "опрос"}
+    idea[field] = "я" * (limit + int(overflow))
+    mock_generate.return_value = json.dumps({"ideas": [idea]})
+
+    created = IdeaService(channel).refresh()
+
+    old.refresh_from_db()
+    assert old.status == PostIdea.Status.ARCHIVED
+    assert created
+    assert channel.post_ideas.filter(status=PostIdea.Status.NEW).count() == len(
+        created
+    )
+    if overflow:
+        assert all(
+            item.source_signal != PostIdea.SourceSignal.AI for item in created
+        )
+        assert any(
+            item.source_signal == PostIdea.SourceSignal.TREND
+            for item in created
+        )
+    else:
+        assert len(created) == 1
+        assert created[0].source_signal == PostIdea.SourceSignal.AI
+        model_field = "suggested_format" if field == "format" else field
+        assert getattr(created[0], model_field) == idea[field]
+    mock_generate.assert_called_once()
+
+
+@override_settings(AI_ENABLED=False)
+def test_refresh_fallback_topic_title_respects_storage_limit() -> None:
+    channel = make_channel()
+    make_post(channel, 1, "Пост", hashtags=["#" + "а" * 300])
+
+    created = IdeaService(channel).refresh()
+    topic = next(
+        item
+        for item in created
+        if item.source_signal == PostIdea.SourceSignal.TOPIC
+    )
+
+    assert len(topic.title) <= 255
 
 
 @override_settings(AI_ENABLED=False)
