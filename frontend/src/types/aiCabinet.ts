@@ -20,6 +20,10 @@ interface Insight extends InsightData {
   color: 'green' | 'blue' | 'orange' | 'purple';
 }
 
+interface InsightWithId extends Insight { 
+  id: string;
+}
+
 interface Competitor {
   name: string;
   er: number;
@@ -46,6 +50,12 @@ interface WeeklyInsightsProps {
     insights: Insight[];
 }
 
+interface InsightsEmptyStateProps {
+  variant: "all-read" | "no-insights";
+}
+
+type EmptyStateVariant = "all-read" | "no-insights";
+
 interface WhatToWriteAboutProps {
  ideas: Idea[];
 }
@@ -57,4 +67,4 @@ interface AiCabinetPageProps {
   heatMapData: HeatMapData;
 }
 
-export type { IdeaData, Idea, Competitor, InsightData, Insight, HeatMapData, AskAIAboutChannelProps, BestTimeToPostProps, CompetitorsProps, WeeklyInsightsProps, WhatToWriteAboutProps, AiCabinetPageProps }
+export type { IdeaData, Idea, Competitor, InsightData, Insight, InsightWithId, HeatMapData, AskAIAboutChannelProps, BestTimeToPostProps, CompetitorsProps, WeeklyInsightsProps, InsightsEmptyStateProps, EmptyStateVariant,  WhatToWriteAboutProps, AiCabinetPageProps }

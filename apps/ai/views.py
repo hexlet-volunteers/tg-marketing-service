@@ -1,14 +1,19 @@
 from typing import Any, cast
 
 from django.core.exceptions import PermissionDenied
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.generic.base import View
 
 from apps.ai.services.ai_cabinet_service import AICabinetService
 from apps.ai.services.idea_service import IdeaService
-from apps.parser.models import ChannelModerator
+from apps.parser.models import AIInsight, ChannelModerator
 from apps.users.models import User
 from config.mixins import UserAuthenticationCheckMixin
 from config.renderers import render_inertia_from_dto
@@ -81,3 +86,37 @@ class IdeasRefreshView(UserAuthenticationCheckMixin, View):
         request.session["flash"] = {"success": "Идеи обновлены"}
         cabinet_url = reverse("ai:ai_cabinet")
         return redirect(f"{cabinet_url}?channel_id={assignment.channel.pk}")
+
+
+class InsightReadView(UserAuthenticationCheckMixin, View):
+    """Помечает инсайт доступного пользователю канала как прочитанный."""
+
+    def post(
+        self,
+        request: HttpRequest,
+        pk: int,
+        *args: Any,
+        **kwargs: Any,
+    ) -> JsonResponse:
+        user = cast(User, request.user)
+        insight = AIInsight.objects.filter(
+            pk=pk,
+            user=user,
+            channel__moderators__user=user,
+        ).first()
+
+        if insight is None:
+            return JsonResponse(
+                {"error": "Инсайт не найден"},
+                status=404,
+            )
+
+        insight.is_read = True
+        insight.save(update_fields=["is_read"])
+
+        return JsonResponse(
+            {
+                "id": insight.pk,
+                "is_read": insight.is_read,
+            }
+        )
