@@ -3,14 +3,7 @@ from typing import Dict, List, Literal
 
 from pydantic import BaseModel, Field
 
-
-class IdeaDTO(BaseModel):
-    """Идея поста в AI-кабинете."""
-
-    title: str
-    reason: str
-    scope: int = Field(ge=0)
-    date: str
+from apps.ai.dto.idea_dto import IdeaCardDTO
 
 
 class InsightDTO(BaseModel):
@@ -41,12 +34,12 @@ class ChannelContextDTO(BaseModel):
 class AICabinetDTO(BaseModel):
     """Props страницы 'AICabinet' (/ai-cabinet/).
 
-    Инсайты берутся из AIInsight, остальные поля — из мок-реестра
-    mocks/ai.py, пока нет соответствующих данных в БД.
+    Инсайты берутся из AIInsight, идеи — из PostIdea или fallback.
+    Конкуренты и тепловая карта пока берутся из мок-реестра.
     """
 
     channel: ChannelContextDTO
-    ideas: List[IdeaDTO] = Field(default_factory=list)
+    ideas: List[IdeaCardDTO] = Field(default_factory=list)
     insights: List[InsightDTO] = Field(default_factory=list)
     competitors: List[CompetitorDTO] = Field(default_factory=list)
     heatMapData: Dict[str, Dict[str, int]] = Field(default_factory=dict)

@@ -5,7 +5,13 @@ from django.utils import timezone
 
 from apps.ai.dto.ai_cabinet_dto import AICabinetDTO
 from apps.ai.services.ai_cabinet_service import AICabinetService
-from apps.parser.models import AIInsight, ChannelStats, TelegramChannel
+from apps.parser.models import (
+    AIInsight,
+    ChannelStats,
+    Post,
+    PostIdea,
+    TelegramChannel,
+)
 from apps.users.models import User
 from mocks import ai as ai_mocks
 from mocks.users import DEMO_USERNAMES
@@ -249,7 +255,7 @@ def test_build_returns_empty_list_when_week_has_no_statistics() -> None:
     assert dto.insights == []
 
 
-def test_demo_data_enables_mock_sections() -> None:
+def test_demo_data_enables_mock_competitors_and_heatmap() -> None:
     demo_user = _create_user(DEMO_USERNAME, "demo@example.com")
     demo_channel = _create_channel(100001, "Демо-канал")
 
@@ -268,9 +274,82 @@ def test_demo_data_enables_mock_sections() -> None:
         channel=author_channel,
     ).build()
 
-    assert [item.model_dump() for item in dto.ideas] == ai_mocks.MOCK_IDEAS
+    assert dto.ideas == []
     assert [
         item.model_dump() for item in dto.competitors
     ] == ai_mocks.MOCK_COMPETITORS
     assert dto.heatMapData == ai_mocks.MOCK_HEAT_MAP
     assert dto.insights == []
+
+
+def test_build_returns_saved_post_ideas() -> None:
+    user = _create_user("author", "author@example.com")
+    channel = _create_channel(100001, "Канал автора")
+    other_channel = _create_channel(100002, "Другой канал")
+
+    PostIdea.objects.create(
+        channel=channel,
+        title="Сохранённая идея",
+        description="Описание идеи",
+        rationale="Такой пост уже собирал просмотры",
+        suggested_format="опрос",
+        est_reach=1234,
+        source_signal=PostIdea.SourceSignal.TREND,
+        status=PostIdea.Status.NEW,
+    )
+    PostIdea.objects.create(
+        channel=channel,
+        title="Архивная идея",
+        description="Описание",
+        rationale="Обоснование",
+        suggested_format="текстовый пост",
+        status=PostIdea.Status.ARCHIVED,
+    )
+    PostIdea.objects.create(
+        channel=other_channel,
+        title="Чужая идея",
+        description="Описание",
+        rationale="Обоснование",
+        suggested_format="текстовый пост",
+        status=PostIdea.Status.NEW,
+    )
+
+    dto = AICabinetService(
+        user=user,
+        channel=channel,
+    ).build()
+
+    assert len(dto.ideas) == 1
+    idea = dto.ideas[0]
+    assert idea.title == "Сохранённая идея"
+    assert idea.description == "Описание идеи"
+    assert idea.rationale == "Такой пост уже собирал просмотры"
+    assert idea.format == "опрос"
+    assert idea.estReach == 1234
+    assert idea.sourceSignal == "trend"
+    assert idea.status == "new"
+    assert idea.reason == idea.rationale
+    assert idea.scope == idea.estReach
+
+
+def test_build_returns_fallback_ideas_without_saved() -> None:
+    user = _create_user("author", "author@example.com")
+    channel = _create_channel(100001, "Канал автора")
+
+    Post.objects.create(
+        channel=channel,
+        telegram_message_id=1,
+        text="Пост про AI",
+        views=1000,
+        hashtags=["#ai"],
+        published_at=timezone.now(),
+    )
+
+    dto = AICabinetService(
+        user=user,
+        channel=channel,
+    ).build()
+
+    assert dto.ideas
+    assert dto.ideas[0].sourceSignal == "trend"
+    assert dto.ideas[0].title
