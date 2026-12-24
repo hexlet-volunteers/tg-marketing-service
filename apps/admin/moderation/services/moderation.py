@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from apps.admin.moderation.models import ModerationRequest
 from apps.parser.models import TelegramChannel
+from apps.parser.services.competitors import add_existing_competitor
 from apps.users.models import User
 
 
@@ -16,6 +17,7 @@ class ModerationService:
     """Изменяет заявки и связанные каналы в одной транзакции."""
 
     @classmethod
+    @transaction.atomic
     def approve(
         cls,
         request_id: int,
@@ -89,6 +91,15 @@ class ModerationService:
                     moderation_request,
                     moderator,
                 )
+
+        source_id = moderation_request.competitor_source_id
+        if source_id is not None and source_id != channel.pk:
+            author = moderation_request.submitted_by
+            source = TelegramChannel.objects.filter(
+                pk=source_id, moderators__user=author
+            ).first()
+            if source is not None:
+                add_existing_competitor(author, source, channel)
 
         return moderation_request
 

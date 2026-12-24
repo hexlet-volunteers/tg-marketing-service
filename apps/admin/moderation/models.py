@@ -42,6 +42,15 @@ class ModerationRequest(models.Model):
         verbose_name="Канал, к которому относится запрос",
     )
 
+    competitor_source = models.ForeignKey(
+        TelegramChannel,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="competitor_requests",
+        verbose_name="Канал автора для добавления конкурента",
+    )
+
     category = models.CharField(
         max_length=255,
         verbose_name="Категория запроса",

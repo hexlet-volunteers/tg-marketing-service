@@ -8,10 +8,10 @@ from django.utils import timezone
 from apps.ai.dto.ai_cabinet_dto import (
     AICabinetDTO,
     ChannelContextDTO,
-    CompetitorDTO,
     IdeaDTO,
     InsightDTO,
 )
+from apps.ai.services.competitor_metrics import get_competitor_metrics
 from apps.parser.models import AIInsight, ChannelStats, TelegramChannel
 from apps.users.models import User
 from mocks import ai as ai_mocks
@@ -27,8 +27,8 @@ class AICabinetService:
     Инсайты фильтруются по пользователю и выбранному каналу. Если готовых
     инсайтов за неделю нет, вывод формируется из недельной статистики канала
     и сохраняется в AIInsight.
-    Идеи, конкуренты и тепловая карта пока берутся из мок-реестра,
-    если в базе включены демоданные.
+    Конкуренты и их метрики берутся из личного набора выбранного канала.
+    Идеи и тепловая карта доступны при включённых демоданных.
     """
 
     def __init__(
@@ -54,13 +54,8 @@ class AICabinetService:
                 else []
             ),
             insights=self._build_insights(),
-            competitors=(
-                [
-                    CompetitorDTO.model_validate(item)
-                    for item in ai_mocks.MOCK_COMPETITORS
-                ]
-                if demo_enabled
-                else []
+            competitors=get_competitor_metrics(
+                self.user, self.channel, now=self.now
             ),
             heatMapData=ai_mocks.MOCK_HEAT_MAP if demo_enabled else {},
         )

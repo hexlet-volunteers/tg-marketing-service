@@ -31,6 +31,16 @@ class CompetitorDTO(BaseModel):
     delta: float
 
 
+class CompetitorMetricsDTO(CompetitorDTO):
+    """Метрики конкурента для списка и сравнения каналов."""
+
+    competitor_id: int
+    subscribers: int
+    avgReach: float
+    growth30d: float
+    reachPerSub: float
+
+
 class ChannelContextDTO(BaseModel):
     """Выбранный канал в кабинете автора."""
 
@@ -41,12 +51,12 @@ class ChannelContextDTO(BaseModel):
 class AICabinetDTO(BaseModel):
     """Props страницы 'AICabinet' (/ai-cabinet/).
 
-    Инсайты берутся из AIInsight, остальные поля — из мок-реестра
-    mocks/ai.py, пока нет соответствующих данных в БД.
+    Инсайты и конкуренты загружаются из БД для выбранного канала.
+    В деморежиме идеи и тепловая карта берутся из mocks/ai.py.
     """
 
     channel: ChannelContextDTO
     ideas: List[IdeaDTO] = Field(default_factory=list)
     insights: List[InsightDTO] = Field(default_factory=list)
-    competitors: List[CompetitorDTO] = Field(default_factory=list)
+    competitors: List[CompetitorMetricsDTO] = Field(default_factory=list)
     heatMapData: Dict[str, Dict[str, int]] = Field(default_factory=dict)

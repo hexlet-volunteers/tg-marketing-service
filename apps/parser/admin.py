@@ -156,11 +156,11 @@ class CompetitorEntryInline(admin.TabularInline):
 
 @admin.register(CompetitorSet)
 class CompetitorSetAdmin(admin.ModelAdmin):
-    list_display = ["name", "owner", "created_at"]
-    search_fields = ["name", "owner__username"]
+    list_display = ["name", "owner", "source_channel", "created_at"]
+    search_fields = ["name", "owner__username", "source_channel__title"]
     readonly_fields = ["created_at"]
-    list_select_related = ["owner"]
-    autocomplete_fields = ["owner"]
+    list_select_related = ["owner", "source_channel"]
+    autocomplete_fields = ["owner", "source_channel"]
     inlines = [CompetitorEntryInline]
 
 

@@ -1,9 +1,12 @@
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.parser.models import (
     AIInsight,
     ChannelModerator,
+    ChannelStats,
+    Post,
     TelegramChannel,
 )
 from apps.users.models import User
@@ -203,6 +206,81 @@ def test_owner_receives_selected_channel_insights(
         "is_read",
     }
     assert insights[0]["id"] == channel_insight.pk
+
+
+def _cabinet_competitors(client, channel_id: int) -> list[dict]:
+    response = client.get(
+        reverse("ai:ai_cabinet"),
+        {"channel_id": channel_id},
+        HTTP_X_INERTIA="true",
+    )
+    assert response.status_code == 200
+    return response.json()["props"]["competitors"]
+
+
+def test_cabinet_matches_competitor_api_after_add_and_remove(
+    client, owner_assignment: ChannelModerator, foreign_channel: TelegramChannel
+) -> None:
+    client.force_login(owner_assignment.user)
+    source_id = owner_assignment.channel_id
+    data = {"channel_id": source_id, "competitor_id": foreign_channel.pk}
+    ChannelStats.objects.create(channel=foreign_channel, participants_count=200)
+    Post.objects.create(
+        channel=foreign_channel,
+        telegram_message_id=1,
+        text="Пост конкурента",
+        published_at=timezone.now(),
+        views=100,
+        comments_count=8,
+    )
+
+    added = client.post(reverse("author_competitors:add"), data)
+    assert added.status_code == 201
+    items = _cabinet_competitors(client, source_id)
+    response = client.get(
+        reverse("author_competitors:list"), {"channel_id": source_id}
+    )
+    assert response.status_code == 200
+    assert items == response.json()["competitors"]
+    assert items == [
+        {
+            "competitor_id": foreign_channel.pk,
+            "name": "@foreign_channel",
+            "er": 8.0,
+            "delta": 8.0,
+            "subscribers": 200,
+            "avgReach": 100.0,
+            "growth30d": 0.0,
+            "reachPerSub": 50.0,
+        }
+    ]
+
+    removed = client.post(reverse("author_competitors:remove"), data)
+    assert removed.status_code == 200
+    assert _cabinet_competitors(client, source_id) == []
+
+
+def test_cabinet_scopes_competitors_to_user_and_selected_channel(
+    client,
+    owner_assignment: ChannelModerator,
+    moderator_assignment: ChannelModerator,
+    foreign_channel: TelegramChannel,
+) -> None:
+    owner = owner_assignment.user
+    source_id = owner_assignment.channel_id
+    other = TelegramChannel.objects.create(channel_id=1000003, title="Другой")
+    ChannelModerator.objects.create(user=owner, channel=other, is_owner=True)
+    client.force_login(owner)
+    added = client.post(
+        reverse("author_competitors:add"),
+        {"channel_id": source_id, "competitor_id": foreign_channel.pk},
+    )
+    assert added.status_code == 201
+    assert len(_cabinet_competitors(client, source_id)) == 1
+    assert _cabinet_competitors(client, other.pk) == []
+
+    client.force_login(moderator_assignment.user)
+    assert _cabinet_competitors(client, source_id) == []
 
 
 def test_user_cannot_select_foreign_channel(

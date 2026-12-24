@@ -5,7 +5,13 @@ from django.utils import timezone
 
 from apps.ai.dto.ai_cabinet_dto import AICabinetDTO
 from apps.ai.services.ai_cabinet_service import AICabinetService
-from apps.parser.models import AIInsight, ChannelStats, TelegramChannel
+from apps.parser.models import (
+    AIInsight,
+    ChannelModerator,
+    ChannelStats,
+    TelegramChannel,
+)
+from apps.parser.services.competitors import add_existing_competitor
 from apps.users.models import User
 from mocks import ai as ai_mocks
 from mocks.users import DEMO_USERNAMES
@@ -249,7 +255,7 @@ def test_build_returns_empty_list_when_week_has_no_statistics() -> None:
     assert dto.insights == []
 
 
-def test_demo_data_enables_mock_sections() -> None:
+def test_demo_data_does_not_replace_personal_competitors() -> None:
     demo_user = _create_user(DEMO_USERNAME, "demo@example.com")
     demo_channel = _create_channel(100001, "Демо-канал")
 
@@ -262,15 +268,19 @@ def test_demo_data_enables_mock_sections() -> None:
 
     author = _create_user("author", "author@example.com")
     author_channel = _create_channel(100002, "Канал автора")
-
-    dto = AICabinetService(
-        user=author,
-        channel=author_channel,
-    ).build()
+    ChannelModerator.objects.create(
+        user=author, channel=author_channel, is_owner=True
+    )
+    service = AICabinetService(user=author, channel=author_channel)
+    dto = service.build()
 
     assert [item.model_dump() for item in dto.ideas] == ai_mocks.MOCK_IDEAS
-    assert [
-        item.model_dump() for item in dto.competitors
-    ] == ai_mocks.MOCK_COMPETITORS
+    assert dto.competitors == []
     assert dto.heatMapData == ai_mocks.MOCK_HEAT_MAP
     assert dto.insights == []
+
+    competitor = _create_channel(100003, "Конкурент")
+    add_existing_competitor(author, author_channel, competitor)
+    assert [item.competitor_id for item in service.build().competitors] == [
+        competitor.pk
+    ]
