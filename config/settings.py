@@ -271,6 +271,12 @@ STATICFILES_DIRS = [str(BASE_DIR / "frontend" / "static")]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "users.User"
 
+# Платёжный шлюз: dotted path к классу с интерфейсом PaymentGateway.
+BILLING_PAYMENT_GATEWAY = os.getenv(
+    "BILLING_PAYMENT_GATEWAY",
+    "apps.billing.services.payment_gateway.MockPaymentGateway",
+)
+
 # Security and environment-specific settings
 
 SECURE_PROXY_SSL_HEADER: tuple[str, str] | None = None

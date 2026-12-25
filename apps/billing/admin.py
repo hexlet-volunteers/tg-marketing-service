@@ -1,6 +1,7 @@
 from django.contrib import admin
+from django.http import HttpRequest
 
-from .models import Plan, Subscription
+from .models import Payment, Plan, Subscription
 
 
 @admin.register(Plan)
@@ -92,3 +93,53 @@ class SubscriptionAdmin(admin.ModelAdmin):
     @admin.display(description="AI-запросов использовано")
     def ai_requests_used(self, obj: Subscription) -> int:
         return obj.ai_requests_used
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "user",
+        "plan",
+        "billing_period",
+        "amount",
+        "currency",
+        "status",
+        "provider",
+        "card_last4",
+        "created_at",
+    )
+    list_filter = ("status", "billing_period", "plan", "provider")
+    list_select_related = ("user", "plan", "subscription")
+    search_fields = (
+        "user__username",
+        "user__email",
+        "email",
+        "transaction_id",
+        "card_last4",
+    )
+    raw_id_fields = ("user", "subscription")
+    date_hierarchy = "created_at"
+    readonly_fields = (
+        "user",
+        "subscription",
+        "plan",
+        "billing_period",
+        "amount",
+        "currency",
+        "status",
+        "provider",
+        "transaction_id",
+        "card_last4",
+        "email",
+        "created_at",
+        "paid_at",
+    )
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: Payment | None = None
+    ) -> bool:
+        return False
